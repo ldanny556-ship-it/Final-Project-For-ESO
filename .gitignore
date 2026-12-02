@@ -1,0 +1,23 @@
+# course material and personal files, not part of the project
+*.eml
+15S09_project_guide*.pdf
+france_2025_matpower_data/
+wecc2024_matpower_data/
+# large or regenerated files (see README for how to rebuild)
+data/raw/weather/
+data/processed/*.bin
+ercot2025_matpower_data/*.ipynb
+.ipynb_checkpoints/
+Manifest.toml
+*.log
+# downloaded archives and years outside the study (scripts/03 re-downloads them)
+data/raw/ercot/*.zip
+data/raw/ercot/IntGenByFuel20*.xls
+data/raw/ercot/IntGenByFuel2016.xlsx
+data/raw/ercot/IntGenbyFuel2017.xlsx
+data/raw/ercot/IntGenbyFuel2018.xlsx
+# course 2025 hourly files: not used by this pipeline, and one exceeds GitHub's 100 MB limit
+ercot2025_matpower_data/Texas2k_nodal_*_hourly.csv
+# run state and logs
+results/**/state.bin
+results/**/logs/

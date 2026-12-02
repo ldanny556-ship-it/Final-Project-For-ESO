@@ -1,0 +1,15 @@
+item,value,unit,source
+heat rate coal ST,10040.0,Btu/kWh,"EIA Electric Power Annual 2025, Table 8.2 (tested heat rates by prime mover)"
+heat rate gas CC,7535.0,Btu/kWh,"EIA Electric Power Annual 2025, Table 8.2 (tested heat rates by prime mover)"
+heat rate gas GT,10975.0,Btu/kWh,"EIA Electric Power Annual 2025, Table 8.2 (tested heat rates by prime mover)"
+heat rate gas IC,8853.0,Btu/kWh,"EIA Electric Power Annual 2025, Table 8.2 (tested heat rates by prime mover)"
+heat rate gas ST,10293.0,Btu/kWh,"EIA Electric Power Annual 2025, Table 8.2 (tested heat rates by prime mover)"
+heat rate oil CC,9218.0,Btu/kWh,"EIA Electric Power Annual 2025, Table 8.2 (tested heat rates by prime mover)"
+heat rate oil GT,13145.0,Btu/kWh,"EIA Electric Power Annual 2025, Table 8.2 (tested heat rates by prime mover)"
+heat rate oil IC,10484.0,Btu/kWh,"EIA Electric Power Annual 2025, Table 8.2 (tested heat rates by prime mover)"
+heat rate oil ST,10319.0,Btu/kWh,"EIA Electric Power Annual 2025, Table 8.2 (tested heat rates by prime mover)"
+"fuel price gas (Texas, 2025 annual mean)",3.028,$/MMBtu,EIA N3045TX3 monthly $/Mcf / 1.036 MMBtu/Mcf
+"fuel price coal (Texas, Jan-Aug 2025)",1.93,$/MMBtu,EIA Electric Power Monthly Table 4.10.B
+"fuel price petroleum (U.S., 2025)",14.12,$/MMBtu,"EIA Electric Power Annual 2025, Table 7.4"
+nuclear fuel expense (2025),6.64,$/MWh,"EIA Electric Power Annual 2025, Table 8.4"
+"wind, solar, hydro, battery, biomass, other",0.0,$/MWh,zero marginal cost (as in TAMU's case)
