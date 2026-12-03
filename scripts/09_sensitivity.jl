@@ -12,6 +12,8 @@ root = joinpath(@__DIR__, "..", "results")
 tags = isempty(ARGS) ? [t for t in readdir(root) if isfile(joinpath(root, t, "dlr_vs_aar.csv")) && t != "main"] : ARGS
 read_years(t) = (d = CSV.read(joinpath(root, t, "dlr_vs_aar.csv"), DataFrame; types = Dict(:year => String));
                  d[(d.year .!= "all") .& d.complete, :])
+isfile(joinpath(root, "main", "dlr_vs_aar.csv")) ||
+    error("results/main/dlr_vs_aar.csv not found: run the main study and scripts/06_summarize.jl first")
 main = read_years("main")
 const COLS = [:aar_load_payment, :d_load_payment, :d_congestion, :d_prod_cost, :d_load_payment_net_of_congestion,
               :d_curtail_gwh, :d_loadpay_LZ_WEST, :d_loadpay_LZ_HOUSTON]

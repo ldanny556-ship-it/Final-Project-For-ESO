@@ -69,7 +69,12 @@ function read_fuel_mix(year, fuels)
                 (r[1] isa Date || r[1] isa DateTime) && r[2] isa AbstractString || continue
                 f = strip(r[2])
                 haskey(series, f) || continue
-                push!(series[f], (Date(r[1]), Float64[v for v in r[5:end] if v isa Real]))   # MWh per 15 min
+                v = Float64[x for x in r[5:end] if x isa Real]          # MWh per 15 min, 00:15 ... 24:00
+                # Fall-back day (first Sunday of November): the first pass through 01:15-02:00 (CDT) is in
+                # four extra columns after 24:00 ("01:15 (DST)" ... "02:00 (DST)"). Put it back in time order.
+                # (The spring-forward day has 92 intervals and needs nothing.)
+                length(v) == 100 && (v = [v[1:4]; v[97:100]; v[5:96]])
+                push!(series[f], (Date(r[1]), v))
             end
         end
     end

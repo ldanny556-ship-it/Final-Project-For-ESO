@@ -23,5 +23,15 @@ jobs() {
   return 0
 }
 echo "$(jobs | wc -l) jobs, $NPAR at a time, results/$TAG"
-jobs | xargs -P "$NPAR" -L 1 bash -c 'julia --project=. scripts/05_run.jl $0 $1 '"$*"' > results/'"$TAG"'/logs/$0_$1.log 2>&1; echo "finished $0 $1 (exit $?)"'
+# A job that stops with an error (e.g. a file briefly locked by a sync client) is started again, up
+# to 5 times; each start continues from the job's last finished day.
+jobs | xargs -P "$NPAR" -L 1 bash -c '
+  log=results/'"$TAG"'/logs/$0_$1.log
+  for attempt in 1 2 3 4 5; do
+    echo "=== start $attempt, $(date)" >> "$log"
+    julia --project=. scripts/05_run.jl $0 $1 '"$*"' >> "$log" 2>&1 && { echo "finished $0 $1"; exit 0; }
+    sleep 30
+  done
+  echo "FAILED $0 $1 after 5 starts, see $log"'
 echo "all runs finished"
+ls results/"$TAG"/*/issues.csv 2>/dev/null | sed "s/^/solver retries or skipped days, see /"

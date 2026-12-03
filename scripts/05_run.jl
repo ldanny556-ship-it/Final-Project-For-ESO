@@ -18,6 +18,10 @@
 #   soft=true         N-1 limits can be violated at ERCOT's shadow price caps (false: hard limits)
 #   skip=             CSV file with columns `l`, `c` of N-1 pairs that are not enforced
 #   solver=gurobi     gurobi or highs
+#   max_iter=60       constraint-generation rounds per day before the day counts as failed
+#
+# A day that fails to solve is tried again twice (see solve_robust below); retries and any skipped
+# day are listed in issues.csv next to the results.
 
 include(joinpath(@__DIR__, "..", "src", "network.jl"))
 include(joinpath(@__DIR__, "..", "src", "ratings.jl"))
@@ -32,6 +36,7 @@ opt = Dict{String,String}(split(a, "=", limit = 2)[1] => split(a, "=", limit = 2
 tag = get(opt, "tag", "main")
 ndays = Dates.daysinyear(year)
 days = haskey(opt, "days") ? (parse(Int, split(opt["days"], ":")[1]):parse(Int, split(opt["days"], ":")[2])) : (1:ndays)
+days = max(first(days), 1):min(last(days), ndays)          # e.g. days=360:366 in a 365-day year
 tmax = parse(Float64, get(opt, "tmax", "75"))
 dlr_cap = parse(Float64, get(opt, "dlr_cap", "Inf"))
 wind_derate = parse(Float64, get(opt, "wind_derate", "1"))
@@ -40,10 +45,12 @@ use_n1 = parse(Bool, get(opt, "n1", "true"))
 dlr_lines = haskey(opt, "dlr_lines") ? Set(CSV.read(opt["dlr_lines"], DataFrame).l) : nothing
 eta_E, voll = 1.146, 5000.0
 soft = parse(Bool, get(opt, "soft", "true"))
+max_iter = parse(Int, get(opt, "max_iter", "60"))
 
 outdir = joinpath(@__DIR__, "..", "results", tag, "$(year)_$(rcase)")
 mkpath(outdir)
-f_daily, f_hourly, f_binding, f_state = (joinpath(outdir, n) for n in ("daily.csv", "hourly.csv", "binding.csv", "state.bin"))
+f_daily, f_hourly, f_binding, f_state, f_issues =
+    (joinpath(outdir, n) for n in ("daily.csv", "hourly.csv", "binding.csv", "state.bin", "issues.csv"))
 
 bus, gen, load, branch = load_network()
 rating_scale = parse(Float64, get(opt, "rating_scale", "1"))
@@ -81,6 +88,15 @@ else
     attrs = Dict{String,Any}()
 end
 
+# Write a file through a temporary copy and a rename, so that a run stopped mid-write never leaves
+# it half written or missing.
+function replace_file(write_to, path)
+    tmp = path * ".tmp"
+    write_to(tmp)
+    Base.Filesystem.rename(tmp, path)
+end
+save_state(day) = replace_file(tmp -> serialize(tmp, (p0 = p0, carry = carry, day = day)), f_state)
+
 # Continue an interrupted run. A run stopped part-way through a day may have written some of that
 # day's rows (or half a row), so every output keeps only the rows up to the last finished day.
 function trim_after!(file, last_date)
@@ -90,7 +106,7 @@ function trim_after!(file, last_date)
     nf = count(==(','), lines[1])
     complete(l) = occursin(r"^\d{4}-\d{2}-\d{2},", l) && count(==(','), l) == nf   # a whole row, not a fragment
     keep = [lines[1]; [l for l in lines[2:end] if complete(l) && Date(first(l, 10)) <= last_date]]
-    open(io -> foreach(l -> println(io, l), keep), file, "w")
+    replace_file(tmp -> open(io -> foreach(l -> println(io, l), keep), tmp, "w"), file)
 end
 p0, carry, done = nothing, Tuple{Int,Int}[], 0
 if isfile(f_state) && isfile(f_daily)
@@ -99,8 +115,38 @@ if isfile(f_state) && isfile(f_daily)
     foreach(f -> trim_after!(f, Date(year, 1, 1) + Day(done - 1)), (f_daily, f_hourly, f_binding))
     println("continuing after day $done")
 else
-    foreach(f -> rm(f, force = true), (f_daily, f_hourly, f_binding))
+    foreach(f -> rm(f, force = true), (f_daily, f_hourly, f_binding, f_issues))
 end
+
+function log_issue(date, attempt, outcome, msg)
+    row = DataFrame(date = [date], attempt = [attempt], outcome = [outcome], message = [first(replace(msg, r"\s+" => " "), 300)])
+    CSV.write(f_issues, row; append = isfile(f_issues))
+end
+
+# Solve one day. If the solve fails (solver status not optimal, or the constraint generation does not
+# converge), try again from a fresh model with more rounds and Gurobi's careful numerics, then also
+# without the ramp limits from the previous day. Returns nothing if all three attempts fail.
+retry_attrs = get(opt, "solver", "gurobi") == "gurobi" ? merge(attrs, Dict{String,Any}("NumericFocus" => 2)) : attrs
+function solve_robust(date, cost, avail, pd, Fmax)
+    tries = ((p0, carry, max_iter, attrs), (p0, Tuple{Int,Int}[], 4max_iter, retry_attrs),
+             (nothing, Tuple{Int,Int}[], 4max_iter, retry_attrs))
+    for (k, (p0k, carryk, iterk, attrk)) in enumerate(tries)
+        try
+            sol = solve_day(net, cost, avail, pd, Fmax, optimizer; p0 = p0k, ramp_up = ramp, ramp_dw = ramp,
+                            eta_E = eta_E, voll = voll, carry = carryk, attrs = attrk, penalty = penalty,
+                            skip = skipset, max_iter = iterk)
+            k > 1 && log_issue(date, k, "solved", "solved on attempt $k")
+            return sol
+        catch e
+            e isa InterruptException && rethrow()
+            msg = sprint(showerror, e)
+            println("$date attempt $k failed: ", first(msg, 200)); flush(stdout)
+            log_issue(date, k, "failed", msg)
+        end
+    end
+    return nothing
+end
+skipped_in_row = 0
 
 @printf("%d %s (%s): %d buses, %d lines, %d contingencies\n", year, rcase, tag, net.nbus, net.nline, length(net.cont))
 for d in days
@@ -110,8 +156,18 @@ for d in days
     Fmax = line_ratings(branch, wx, hours; Tmax = tmax, dlr_lines = dlr_lines, dlr_cap = dlr_cap,
                         wind_derate = wind_derate, temp_adder = temp_adder)[rcase]
     cost = unit_costs(gen, hr, inp.gas_price[d])
-    sol = solve_day(net, cost, avail, pd, Fmax, optimizer; p0 = p0, ramp_up = ramp, ramp_dw = ramp,
-                    eta_E = eta_E, voll = voll, carry = carry, attrs = attrs, penalty = penalty, skip = skipset)
+    sol = solve_robust(date, cost, avail, pd, Fmax)
+    if isnothing(sol)
+        # several failed days in a row point to a problem that is not the day's (e.g. the solver itself):
+        # stop rather than skip a whole year; run_all.sh restarts the job from here
+        global skipped_in_row += 1
+        skipped_in_row >= 3 && error("$date: 3 days in a row failed to solve; stopping")
+        log_issue(date, 3, "skipped", "day skipped: no attempt solved")
+        global p0, carry = nothing, Tuple{Int,Int}[]
+        save_state(d)
+        continue
+    end
+    global skipped_in_row = 0
     s = settle(sol, bus.zone, ZONES, net, pd, avail, gen.type)
 
     daily = DataFrame(date = date, gas_price = inp.gas_price[d], prod_cost = sol.prod_cost,
@@ -155,7 +211,7 @@ for d in days
     CSV.write(f_binding, binding; append = isfile(f_binding))
 
     global p0, carry = sol.PG[:, end], sol.carry
-    serialize(f_state, (p0 = p0, carry = carry, day = d))
+    save_state(d)
     @printf("%s  cost %6.2f M  loadpay %6.2f M  cong %5.2f M  curt %6.0f MWh  shed %5.0f  binding %d+%d  rows %d  solves %d  %.1f s\n",
             date, sol.prod_cost / 1e6, s.total_loadpay / 1e6, s.congestion / 1e6, s.unused["wd"] + s.unused["pv"], s.load_shed,
             daily.n_thermal[1], daily.n_n1[1], sol.n_rows, sol.iterations, sol.build_time + sol.solve_time)

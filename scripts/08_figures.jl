@@ -100,7 +100,8 @@ rows = [("Days compared", string(t.days)),
         ("  wind and solar revenue", @sprintf("%+.0f", t.d_wind_solar_revenue / M)),
         ("  other zero-cost units' revenue", @sprintf("%+.0f", t.d_other_revenue / M)),
         ("Change net of congestion revenue (\$ million)", @sprintf("%+.0f", t.d_load_payment_net_of_congestion / M)),
-        ("Change in curtailment (GWh)", @sprintf("%+.0f (AAR: %.0f)", t.d_curtail_gwh, t.aar_curtail_gwh))]
+        ("Change in curtailment (GWh)", @sprintf("%+.0f (AAR: %.0f)", t.d_curtail_gwh, t.aar_curtail_gwh)),
+        ("Change in load shed (MWh)", @sprintf("%+.0f (AAR: %.0f)", t.d_load_shed_mwh, t.aar_load_shed_mwh))]
 for z in ZONES
     push!(rows, ("Change in $(zname(z)) zone payment", @sprintf("%+.0f \$M (%+.2f%%)", t[Symbol("d_loadpay_$z")] / M, t[Symbol("d_loadpay_pct_$z")])))
 end

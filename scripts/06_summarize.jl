@@ -43,6 +43,26 @@ function daily(y, c)
     return d
 end
 
+# days a run skipped because no attempt solved them (05_run.jl lists them in issues.csv)
+function skipped_days(y, c, d)
+    f = joinpath(dir(tag_of(c), y, c), "issues.csv")
+    isfile(f) || return 0
+    i = CSV.read(f, DataFrame)
+    isempty(i) && return 0
+    return length(setdiff(Set(i.date[i.outcome .== "skipped"]), Set(d.date)))
+end
+
+# share of the run's congestion revenue that comes from network limits priced at their cap (violated
+# rows: the dispatch could not meet the limit and paid the shadow price cap instead)
+function capped_share(y, c)
+    f = joinpath(dir(tag_of(c), y, c), "binding.csv")
+    (isfile(f) && filesize(f) > 0) || return NaN
+    b = CSV.read(f, DataFrame)
+    isempty(b) && return NaN
+    rent = b.mu .* (b.limit .+ b.viol)
+    return sum(rent[b.viol .> 1e-6]; init = 0.0) / max(sum(rent), 1e-9)
+end
+
 # totals over the rows of a daily table
 function totals(d)
     s(col) = sum(d[!, col])
@@ -61,13 +81,17 @@ end
 
 # ---- each run on its own -----------------------------------------------------------------------
 runs = Dict{Tuple{Int,String},DataFrame}()
+isdone = Dict{Tuple{Int,String},Bool}()          # the run reached the end of its year
 rows = DataFrame()
 for y in YEARS, c in ("SLR", "AAR", "DLR")
     d = daily(y, c)
     isnothing(d) && continue
     runs[(y, c)] = d
     t = totals(d)
-    r = (year = y, case = c, days = size(d, 1), complete = size(d, 1) == Dates.daysinyear(y),
+    nskip = skipped_days(y, c, d)
+    isdone[(y, c)] = size(d, 1) + nskip == Dates.daysinyear(y)
+    r = (year = y, case = c, days = size(d, 1), complete = isdone[(y, c)], skipped_days = nskip,
+         shed_days = count(>(1e-3), d.load_shed), capped_rent_share = capped_share(y, c),
          load_twh = t[:load_twh], prod_cost = t[:prod_cost], load_payment = t[:load_payment],
          gen_revenue = t[:gen_revenue], congestion = t[:congestion], thermal_margin = t[:thermal_margin],
          wind_solar_revenue = t[:wind_solar_revenue], other_revenue = t[:other_revenue],
@@ -100,7 +124,7 @@ function compare(case; by_month = false)
         groups = by_month ? [(m, month.(a.date) .== m) for m in sort(unique(month.(a.date)))] : [(0, trues(size(a, 1)))]
         for (m, sel) in groups
             ta, tx = totals(a[sel, :]), totals(x[sel, :])
-            push!(out, diffrow(y, m, sum(sel), size(a, 1) == Dates.daysinyear(y), ta, tx); cols = :union)
+            push!(out, diffrow(y, m, sum(sel), isdone[(y, "AAR")] && isdone[(y, case)], ta, tx); cols = :union)
             by_month || (push!(pooled, tx); push!(pooled_a, ta); ndays += sum(sel))
         end
     end
@@ -125,7 +149,8 @@ function diffrow(y, m, n, complete, ta, tx)
     push!(r, :decomposition_residual => g[:d_load_payment] - (g[:d_prod_cost] + g[:d_thermal_margin] +
                                         g[:d_wind_solar_revenue] + g[:d_other_revenue] + g[:d_congestion]))
     append!(r, [:aar_curtail_gwh => ta[:curtail_gwh], :d_curtail_gwh => dd(:curtail_gwh),
-                :d_load_shed_mwh => dd(:load_shed_mwh), :d_violation_mwh => dd(:violation_mwh)])
+                :aar_load_shed_mwh => ta[:load_shed_mwh], :d_load_shed_mwh => dd(:load_shed_mwh),
+                :d_violation_mwh => dd(:violation_mwh)])
     for z in ZONES
         append!(r, [Symbol("d_loadpay_$z") => dd(Symbol("loadpay_$z")),
                     Symbol("d_loadpay_pct_$z") => 100 * dd(Symbol("loadpay_$z")) / ta[Symbol("loadpay_$z")],
@@ -167,7 +192,8 @@ println("results/$tag: ", size(rows, 1), " year-case runs")
 show(select(rows, :year, :case, :days, :prod_cost => (x -> r2(x ./ 1e9)) => :cost_B,
             :load_payment => (x -> r2(x ./ 1e9)) => :loadpay_B, :congestion => (x -> r2(x ./ 1e9)) => :cong_B,
             [:curtail_wind_gwh, :curtail_solar_gwh] => ((a, b) -> r2((a .+ b) ./ 1e3)) => :curtail_TWh,
-            :load_shed_mwh => (x -> round.(x)) => :shed_MWh, :violation_mwh => (x -> round.(x)) => :viol_MWh,
+            :load_shed_mwh => (x -> round.(x)) => :shed_MWh, :shed_days, :violation_mwh => (x -> round.(x)) => :viol_MWh,
+            :capped_rent_share => r2 => :cong_at_cap, :skipped_days,
             :max_identity_gap => (x -> round.(x)) => :id_gap, :solve_hours => r2 => :hours), allrows = true)
 println()
 f = joinpath(ROOT, tag, "dlr_vs_aar.csv")

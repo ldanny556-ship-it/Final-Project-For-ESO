@@ -57,9 +57,12 @@ mkpath(dirname(weather_file(2019)))
 for y in YEARS
     nh = Dates.daysinyear(y) * 24
     first_utc = Dates.value(Hour(DateTime(y, 1, 1, 6) - t0)) + 1        # 00:00 CST = 06:00 UTC
-    rows = clamp.(first_utc:first_utc+nh-1, 1, nutc)                     # last 6 h of 2025 repeat the final hour
+    want = first_utc:first_utc+nh-1
+    rows = clamp.(want, 1, nutc)          # the data end at 2025-12-31 23:00 UTC: the last 6 h of 2025 (CST)
     col(j) = hcat([X[rows, j] for X in data]...)
-    wx = Weather(cells, index, elevs, col(1), col(2), col(3), col(4), col(5))
+    S = col(5)
+    S[want .> nutc, :] .= 0f0             # ... repeat the final hour's weather, but are after sunset: no sun
+    wx = Weather(cells, index, elevs, col(1), col(2), col(3), col(4), S)
     serialize(weather_file(y), wx)
     println(y, ": ", nh, " hours, mean T ", round(sum(wx.Ta) / length(wx.Ta), digits = 1),
             " C, mean 10 m wind ", round(sum(wx.v10) / length(wx.v10), digits = 2), " m/s")

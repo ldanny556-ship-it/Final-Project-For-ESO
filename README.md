@@ -41,8 +41,12 @@ From the repository root, in this order. Steps 1 and 3 download public data (ste
 **Step 5.** `run_all.sh` calls `scripts/05_run.jl <year> <case>` for every year and case, AAR and
 DLR of each year first, SLR last. One year under one case is 365 daily LPs and takes roughly 30–90
 minutes on a laptop; the whole set takes about 4 hours with 8 runs at a time. A run that is
-stopped continues from its last finished day when started again. Logs: `results/<tag>/logs/`.
-One year can also be run by itself, e.g. `julia --project=. scripts/05_run.jl 2023 DLR`.
+stopped continues from its last finished day when started again, and `run_all.sh` restarts a run
+that stops with an error. A day whose LP fails is retried twice (see `issues.csv`). Logs:
+`results/<tag>/logs/`. For a long run, keep the computer from sleeping and pause cloud-sync
+clients on the results folder. One year can also be run by itself, e.g.
+`julia --project=. scripts/05_run.jl 2023 DLR`; a quick check of the whole chain is
+`julia --project=. scripts/05_run.jl 2025 DLR tag=quick days=200:201` (about 2 minutes).
 
 Options of `05_run.jl` (also accepted by `run_all.sh`):
 
@@ -60,6 +64,7 @@ Options of `05_run.jl` (also accepted by `run_all.sh`):
 | `soft=` | true | N-1 limits may be exceeded at ERCOT's shadow price caps (false: hard limits) |
 | `skip=` | none | CSV with columns `l`, `c`: N-1 pairs (line, outage) that are not enforced |
 | `solver=` | gurobi | `gurobi` or `highs` |
+| `max_iter=` | 60 | constraint-generation rounds per day before the day counts as failed |
 
 ## Experiments
 
@@ -91,7 +96,8 @@ sensitivity table compares each experiment with the main run over the same compl
 | `results/<tag>/<year>_<case>/daily.csv` | one row per day: production cost, load payment by zone, generator revenue by type, congestion revenue, curtailment, load shed, limit violations, solve time |
 | `results/<tag>/<year>_<case>/hourly.csv` | one row per hour: system price, load-weighted price of each zone, wind and solar available and used |
 | `results/<tag>/<year>_<case>/binding.csv` | every binding network constraint: hour, line, outage, shadow price, limit |
-| `results/<tag>/summary_annual.csv`, `zone_prices.csv` | totals and prices per year and case |
+| `results/<tag>/<year>_<case>/issues.csv` | only if a day needed a retry: date, attempt, outcome, solver message |
+| `results/<tag>/summary_annual.csv`, `zone_prices.csv` | totals and prices per year and case, including load shed, days with load shed, and the share of congestion revenue from limits priced at their cap |
 | `results/<tag>/dlr_vs_aar.csv`, `dlr_vs_aar_monthly.csv` | DLR − AAR and its decomposition, per year, for the whole period, and by month (backup data of the figures) |
 | `results/<tag>/table_main.csv` | main table of the report |
 | `results/<tag>/figures/*.png` | report figures |
