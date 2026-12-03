@@ -7,6 +7,7 @@
 #   ERCOT Fuel Mix Report (15-minute generation by fuel):          https://www.ercot.com/gridinfo/generation
 #   EIA-860M, December 2025 (generator inventory, online dates):   https://www.eia.gov/electricity/data/eia860m/
 #   Henry Hub daily spot price (EIA series, via FRED DHHNGSP):     https://fred.stlouisfed.org/series/DHHNGSP
+#   ERCOT Historical RTM Load Zone and Hub Prices (validation):    https://www.ercot.com/mp/data-products/data-product-details?id=NP6-785-ER
 
 using Downloads
 
@@ -41,6 +42,19 @@ fetch("https://www.ercot.com/files/docs/2025/02/07/IntGenbyFuel2025.xlsx", joinp
 
 fetch("https://www.eia.gov/electricity/data/eia860m/archive/xls/december_generator2025.xlsx",
       joinpath(RAW, "eia", "december_generator2025.xlsx"))
+
+# ERCOT Historical RTM Load Zone and Hub Prices (NP6-785-ER), used only to validate the AAR case.
+# The document list gives one zip per year.
+doclist = String(take!(Downloads.download("https://www.ercot.com/misapp/servlets/IceDocListJsonWS?reportTypeId=13061",
+                                          IOBuffer(); headers = HEADERS)))
+for m in eachmatch(r"\"FriendlyName\":\"RTMLZHBSPP_(\d{4})\"[^}]*?\"DocID\":\"(\d+)\"", doclist)
+    y = parse(Int, m.captures[1])
+    2019 <= y <= 2025 || continue
+    any(f -> occursin("RTMLZHBSPP_$y", f) && endswith(f, ".xlsx"), readdir(joinpath(RAW, "ercot"))) && continue
+    local zf = joinpath(RAW, "ercot", "RTMLZHBSPP_$y.zip")
+    fetch("https://www.ercot.com/misdownload/servlets/mirDownload?doclookupId=$(m.captures[2])", zf)
+    unzip(zf, joinpath(RAW, "ercot"))
+end
 
 hh = joinpath(RAW, "eia", "henry_hub_daily.csv")
 isfile(hh) || Downloads.download("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DHHNGSP&cosd=2018-12-25&coed=2025-12-31", hh)

@@ -8,7 +8,6 @@ data/raw/weather/
 data/processed/*.bin
 ercot2025_matpower_data/*.ipynb
 .ipynb_checkpoints/
-Manifest.toml
 *.log
 # downloaded archives and years outside the study (scripts/03 re-downloads them)
 data/raw/ercot/*.zip
@@ -21,3 +20,6 @@ ercot2025_matpower_data/Texas2k_nodal_*_hourly.csv
 # run state and logs
 results/**/state.bin
 results/**/logs/
+# ERCOT price workbooks (scripts/03 re-downloads them; scripts/07 keeps the hourly extract)
+data/raw/ercot/*RTMLZHBSPP*
+!data/processed/ercot_rtm_lz_hourly.csv

@@ -40,33 +40,43 @@ function injections(net::Net, PG, LS, pd)
 end
 
 # Violated limits at the current flows. Returns (l, c, t, MW over the limit); c = 0 is the base case.
+# N-1 limits are checked for every screened outage c in E^C and every monitored line l in E \ {c}.
 # For N-1, only the worst contingency of each (line, hour) is returned.
 function screen(net::Net, f, Fmax, eta_E, have; tol = 1e-3, skip = Set{Tuple{Int,Int}}())
     nline, T = size(f)
     out = Tuple{Int,Int,Int,Float64}[]
-    worst_v = zeros(nline); worst_c = zeros(Int, nline)
-    for t = 1:T
-        for l = 1:nline
-            v = abs(f[l, t]) - Fmax[l, t]
-            v > tol && !((l, 0, t) in have) && push!(out, (l, 0, t, v))
-        end
-        isempty(net.cont) && continue
-        fill!(worst_v, tol); fill!(worst_c, 0)
-        L = net.lodf
-        @inbounds for c in net.cont
+    for t = 1:T, l = 1:nline
+        v = abs(f[l, t]) - Fmax[l, t]
+        v > tol && !((l, 0, t) in have) && push!(out, (l, 0, t, v))
+    end
+    isempty(net.cont) && return out
+    lim = eta_E .* Fmax
+    worst_v = fill(tol, nline, T); worst_c = zeros(Int, nline, T)
+    L = net.lodf
+    @inbounds for c in net.cont
+        for t = 1:T
             fc = f[c, t]
             abs(fc) < 1e-3 && continue
+            # Fast vectorized pass: largest overload in this contingency and hour. Most (c, t) pairs
+            # have none, and then the detailed loop is skipped. (L[c, c] = 0, so the outaged line itself
+            # only shows up here if its base-case flow is already over the emergency rating.)
+            m = -Inf
+            @fastmath @simd for l = 1:nline
+                m = max(m, abs(f[l, t] + L[l, c] * fc) - lim[l, t])
+            end
+            m > tol || continue
             for l = 1:nline
-                v = abs(f[l, t] + L[l, c] * fc) - eta_E * Fmax[l, t]
+                l == c && continue      # the outaged line is not monitored in its own contingency
+                v = abs(f[l, t] + L[l, c] * fc) - lim[l, t]
                 # rows already in the model are skipped (they can only be over the limit if they are soft)
-                if v > worst_v[l] && !((l, c, t) in have) && !((l, c) in skip)
-                    worst_v[l] = v; worst_c[l] = c
+                if v > worst_v[l, t] && !((l, c, t) in have) && !((l, c) in skip)
+                    worst_v[l, t] = v; worst_c[l, t] = c
                 end
             end
         end
-        for l = 1:nline
-            worst_c[l] > 0 && push!(out, (l, worst_c[l], t, worst_v[l]))
-        end
+    end
+    for t = 1:T, l = 1:nline
+        worst_c[l, t] > 0 && push!(out, (l, worst_c[l, t], t, worst_v[l, t]))
     end
     return out
 end

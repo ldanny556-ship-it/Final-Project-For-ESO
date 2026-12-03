@@ -13,8 +13,9 @@ Base.@kwdef struct Conductor
 end
 
 # The synthetic grid has no conductor data, so we assume one ACSR conductor per voltage class.
-# Ratings enter the model only as the ratio I_r / I_SLR, which bundling does not change and which
-# is not very sensitive to the conductor (checked in the conductor sensitivity).
+# Ratings enter the model only as the ratio I_r / I_SLR. Both currents are evaluated at the same
+# conductor temperature Tmax, so the resistance R(Tmax) cancels and the ratio depends on the
+# conductor only through its diameter (and emissivity / absorptivity); bundling does not change it.
 # Drake values are the IEEE 738 example; Cardinal and Bluebird are from manufacturer ACSR tables.
 const DRAKE    = Conductor(name = "795 kcmil Drake",     D = 0.02814, R25 = 7.283e-5, R75 = 8.688e-5)
 const CARDINAL = Conductor(name = "954 kcmil Cardinal",  D = 0.03038, R25 = 6.20e-5,  R75 = 7.40e-5)
@@ -105,14 +106,16 @@ function line_ratings(branch, wx::Weather, hours; Tmax = 75.0, dlr_lines = nothi
         branch.overhead[l] || continue
         c = conductor_for(branch.kv[l])
         k = wx.index[cell_key(branch.lat[l], branch.lon[l])]
+        # The line's elevation enters all three cases alike, so the ratios below move with the
+        # weather only. (Thinner air at altitude cools less; West Texas lines sit near 900 m.)
         He = Float64(wx.elev[k])
-        I_slr = ampacity(c, Tmax, w0.Ta, w0.v, w0.phi, w0.S)
+        I_slr = ampacity(c, Tmax, w0.Ta, w0.v, w0.phi, w0.S; He = He)
         s = branch.s[l]
         usedlr = isnothing(dlr_lines) || l in dlr_lines
         for (j, h) in enumerate(hours)
             Ta, S = Float64(wx.Ta[h, k]), Float64(wx.S[h, k])
             S_aar = S > 5.0 ? w0.S : 0.0
-            aar[l, j] = s * ampacity(c, Tmax, Ta, w0.v, w0.phi, S_aar) / I_slr
+            aar[l, j] = s * ampacity(c, Tmax, Ta, w0.v, w0.phi, S_aar; He = He) / I_slr
             if usedlr
                 phi = wind_angle(Float64(wx.wdir[h, k]), branch.bearing[l])
                 I = ampacity(c, Tmax, Ta + temp_adder, wind_derate * Float64(wx.v10[h, k]), phi, S; He = He)
