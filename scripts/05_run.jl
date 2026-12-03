@@ -55,13 +55,16 @@ hr = heat_rates(gen)
 ramp = [haskey(RAMP_FRAC, gen.type[g]) ? RAMP_FRAC[gen.type[g]] * gen.pmax[g] : Inf for g = 1:size(gen, 1)]
 types = unique(gen.type)
 # Prices at which a network limit may be exceeded:
-# * N-1 limits (4): ERCOT's shadow price caps, 4,500 $/MW on the 345 kV system and 3,500 $/MW on the
-#   138 kV system; the case's 500/230 kV and 161/115 kV levels stand in for those (soft=false: hard).
-# * Base-case limits (3): VOLL. This changes nothing when the limit can be met (load shed already
-#   costs VOLL); it only keeps a day feasible when it cannot, e.g. when a unit with a ramp limit
-#   cannot back down fast enough behind a line whose rating falls. Such MW are reported as violation.
+# * N-1 limits (4): ERCOT's generic shadow price caps for N-1 constraints in SCED: 4,500 $/MW above
+#   200 kV, 3,500 $/MW for 100-200 kV, 2,800 $/MW below 100 kV (ERCOT Nodal Protocols Section 22,
+#   Attachment P, Dec 5 2025, Sec. 3.5). soft=false: hard limits.
+# * Base-case limits (3): VOLL (ERCOT's base-case cap is 5,251 $/MW). This changes nothing when the
+#   limit can be met (load shed already costs VOLL); it only keeps a day feasible when it cannot, e.g.
+#   when a unit with a ramp limit cannot back down fast enough behind a line whose rating falls. Such
+#   MW are reported as violation.
+n1_cap(kv) = kv > 200 ? 4500.0 : kv >= 100 ? 3500.0 : 2800.0
 penalty(kind, l, c) = kind == :thermal ? voll :
-                      (soft && kind == :n1) ? (branch.kv[l] >= 200 ? 4500.0 : 3500.0) : Inf
+                      (soft && kind == :n1) ? n1_cap(branch.kv[l]) : Inf
 if haskey(opt, "skip")
     sk = CSV.read(opt["skip"], DataFrame)
     skipset = Set(zip(sk.l, sk.c))

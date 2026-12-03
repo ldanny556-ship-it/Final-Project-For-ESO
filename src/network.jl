@@ -72,7 +72,9 @@ function load_network(path = CASE_FILE)
     branch.x = x
     branch.B = base .* x ./ (r .^ 2 .+ x .^ 2)                   # MW/rad, same as the course loader
     branch.s = [nd["branch"][string(l)]["rate_a"] * base for l = 1:nline]
-    branch.kv = bus.kv[branch.fr_bus]
+    # voltage class = the higher end, so a generator step-up or 230/115 kV transformer is classed by
+    # the system it connects to (as ERCOT's shadow price caps are), not by its low side
+    branch.kv = max.(bus.kv[branch.fr_bus], bus.kv[branch.to_bus])
     # overhead line = not a transformer and both ends at the same voltage and at different places
     samekv = bus.kv[branch.fr_bus] .== bus.kv[branch.to_bus]
     istrafo = [Bool(nd["branch"][string(l)]["transformer"]) for l = 1:nline]
