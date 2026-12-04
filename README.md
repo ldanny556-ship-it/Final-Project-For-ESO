@@ -41,7 +41,7 @@ From the repository root, in this order. Steps 1 and 3 download public data (ste
 
 **Step 5.** `run_all.sh` calls `scripts/05_run.jl <year> <case>` for every year and case, AAR and
 DLR of each year first, SLR last. One year under one case is 365 daily LPs and takes roughly 30–90
-minutes on a laptop; the whole set takes about 4 hours with 8 runs at a time. A run that is
+minutes on a laptop; the whole set takes under 3 hours with 8 runs at a time. A run that is
 stopped continues from its last finished day when started again, and `run_all.sh` restarts a run
 that stops with an error. A day whose LP fails is retried twice (see `issues.csv`). Logs:
 `results/<tag>/logs/`. For a long run, keep the computer from sleeping and pause cloud-sync
@@ -116,6 +116,8 @@ bash scripts/run_sensitivities.sh 8
 | `results/main/run_stats.csv` | instance size, solve times, binding limits and where the congestion revenue comes from, by case |
 | `results/main/zone_energy.csv` | energy served in each load zone by year |
 | `results/main/heat_hours.csv`, `heat_days_2023.csv` | daylight line-hours above 40 °C (where AAR falls below the static rating) and the 2023 days they explain |
+| `results/main/days_split.csv` | DLR − AAR on the days the AAR case sheds load or exceeds a limit, and on all other days |
+| `results/main/validation_congestion.csv` | the AAR case's congestion revenue next to the real-time congestion rent in the market monitor's reports, 2019–2024 |
 | `results/toy/` | toy example (proposal Table 1) |
 
 The decomposition is an identity of the settlement:
@@ -135,6 +137,7 @@ ercot2025_matpower_data/   network case provided by the course (its 2025 hourly 
 data/raw/         downloaded files (weather and large workbooks are re-downloaded by steps 1 and 3)
 data/processed/   model inputs built from them; ercot_rtm_lz_hourly.csv is kept in the repository
 results/          result data behind every table and figure
+report/           the final report (LaTeX for Overleaf: main.tex, figures/, tables/)
 Project.ipynb     toy example notebook from the proposal
 ```
 

@@ -5,9 +5,16 @@ network,overhead_lines,3993.0
 network,screened_contingencies,4509.0
 network,generators,1099.0
 network,batteries_left_out,121.0
+network,battery_capacity_gw,14.277199999999999
+network,ramp_limited_units,69.0
 network,loads,1165.0
+network,units_without_eia_date_excl_batteries,52.0
+network,capacity_without_eia_date_excl_batteries_gw,9.2843
+network,solar_without_eia_date_gw,7.0409999999999995
 SLR,days,2557.0
 SLR,solve_hours_total,22.528611111111108
+SLR,days_over_1h,3.0
+SLR,solve_hours_excl_days_over_1h,5.013333333333334
 SLR,seconds_median,5.7
 SLR,seconds_p95,12.6
 SLR,seconds_max,21023.5
@@ -23,6 +30,8 @@ SLR,rent_share_at_cap,0.314106497886008
 SLR,days_with_load_shed,517.0
 AAR,days,2557.0
 AAR,solve_hours_total,5.055083333333333
+AAR,days_over_1h,0.0
+AAR,solve_hours_excl_days_over_1h,5.055083333333333
 AAR,seconds_median,6.1
 AAR,seconds_p95,14.819999999999983
 AAR,seconds_max,25.9
@@ -38,6 +47,8 @@ AAR,rent_share_at_cap,0.1393310098676055
 AAR,days_with_load_shed,481.0
 DLR,days,2557.0
 DLR,solve_hours_total,4.453
+DLR,days_over_1h,0.0
+DLR,solve_hours_excl_days_over_1h,4.453
 DLR,seconds_median,5.6
 DLR,seconds_p95,12.7
 DLR,seconds_max,32.5
@@ -51,3 +62,4 @@ DLR,rent_share_n1,0.9918384248363564
 DLR,rent_share_overhead_lines,0.082617580796329
 DLR,rent_share_at_cap,0.04690443119540513
 DLR,days_with_load_shed,444.0
+sensitivities,solve_hours_total,14.180916666666667

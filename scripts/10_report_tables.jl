@@ -11,12 +11,17 @@
 #   results/main/heat_hours.csv       share of daylight overhead line-hours with air above 40 C (where
 #                                     AAR falls below the static rating), June-September, by year and zone
 #   results/main/heat_days_2023.csv   2023, SLR minus AAR, on days split by how hot the North zone was
+#   results/main/days_split.csv       DLR minus AAR on days when the AAR case sheds load or exceeds a
+#                                     limit, and on all other days
+#   results/main/validation_congestion.csv  AAR congestion revenue against the market monitor's
+#                                     real-time congestion rent, 2019-2024
 #   report/tables/table_cases.tex, table_years.tex, table_sensitivity.tex
 
 include(joinpath(@__DIR__, "..", "src", "network.jl"))
 include(joinpath(@__DIR__, "..", "src", "ratings.jl"))
 include(joinpath(@__DIR__, "..", "src", "lodf.jl"))
 include(joinpath(@__DIR__, "..", "src", "model.jl"))
+include(joinpath(@__DIR__, "..", "src", "inputs.jl"))
 using CSV, DataFrames, Dates, Statistics, Printf
 
 const R = joinpath(@__DIR__, "..", "results", "main")
@@ -56,7 +61,8 @@ for (label, col) in money
 end
 push!(tc, ("Curtailment", "GWh", (tot(c, :curtail_wind_gwh) + tot(c, :curtail_solar_gwh) for c in CASES)...))
 push!(tc, ("Load shed", "GWh", (tot(c, :load_shed_mwh) / 1e3 for c in CASES)...))
-push!(tc, ("Mean overhead-line rating", "x static", (wmean(c, :mean_rating_ratio) for c in CASES)...))
+# capacity-weighted: each day's mean_rating_ratio is the sum of overhead-line ratings over the sum of static ratings
+push!(tc, ("Overhead-line capacity", "x static", (wmean(c, :mean_rating_ratio) for c in CASES)...))
 tc.DLR_minus_AAR = tc.DLR .- tc.AAR
 tc.DLR_minus_AAR_pct = 100 .* tc.DLR_minus_AAR ./ tc.AAR
 CSV.write(joinpath(R, "table_cases.csv"), tc)
@@ -72,8 +78,8 @@ open(joinpath(TEX, "table_cases.tex"), "w") do io
         r.item == "Load payment: Houston" && println(io, "\\multicolumn{6}{l}{Load payment by zone} \\\\")
         d = r.unit == "x static" ? 2 : 0
         cells = [tex(r.SLR; digits = d), tex(r.AAR; digits = d), tex(r.DLR; digits = d), tex(r.DLR_minus_AAR; digits = d, sign = true),
-                 r.unit == "x static" ? "" : tex(r.DLR_minus_AAR_pct; digits = 1, sign = true)]
-        r.item == "Total load payment" && (cells = ["\\textbf{$x}" for x in cells[1:4]]; push!(cells, "\\textbf{$(tex(r.DLR_minus_AAR_pct; digits = 1, sign = true))}"))
+                 r.unit == "x static" ? "" : tex(r.DLR_minus_AAR_pct; digits = 2, sign = true)]
+        r.item == "Total load payment" && (cells = ["\\textbf{$x}" for x in cells[1:4]]; push!(cells, "\\textbf{$(tex(r.DLR_minus_AAR_pct; digits = 2, sign = true))}"))
         i == 1 && println(io, "\\multicolumn{6}{l}{Parts of the load payment} \\\\")
         println(io, label, " & ", join(cells, " & "), " \\\\")
         r.item in ("Total load payment", "Load payment: West") && println(io, "\\midrule")
@@ -89,12 +95,24 @@ add!(c, i, v) = push!(stats, (c, i, Float64(v)))
 add!("network", "buses", net.nbus); add!("network", "branches", net.nline)
 add!("network", "overhead_lines", count(branch.overhead)); add!("network", "screened_contingencies", length(net.cont))
 add!("network", "generators", size(gen, 1)); add!("network", "batteries_left_out", count(==("es"), gen.type))
+add!("network", "battery_capacity_gw", sum(gen.pmax[gen.type .== "es"]) / 1e3)
+add!("network", "ramp_limited_units", count(in(keys(RAMP_FRAC)), gen.type))
 add!("network", "loads", size(load, 1))
+# units the case has but EIA-860M does not list: in service from January 2025 (src/inputs.jl)
+let od = read_online_dates(), miss = [!haskey(od, (Int(gen.eia_plant[g]), strip(string(gen.eia_gen[g])))) for g = 1:size(gen, 1)]
+    nb = miss .& (gen.type .!= "es")
+    add!("network", "units_without_eia_date_excl_batteries", count(nb))
+    add!("network", "capacity_without_eia_date_excl_batteries_gw", sum(gen.pmax[nb]) / 1e3)
+    add!("network", "solar_without_eia_date_gw", sum(gen.pmax[miss .& (gen.type .== "pv")]) / 1e3)
+end
 for c in CASES
     d = reduce(vcat, [CSV.read(joinpath(R, "$(y)_$c", "daily.csv"), DataFrame) for y in YEARS])
     b = reduce(vcat, [CSV.read(joinpath(R, "$(y)_$c", "binding.csv"), DataFrame; select = [:kind, :overhead, :mu, :limit, :viol]) for y in YEARS])
     rent = b.mu .* (b.limit .+ b.viol)
     add!(c, "days", nrow(d)); add!(c, "solve_hours_total", sum(d.seconds) / 3600)
+    # three SLR days logged about 21,000 s each while the laptop was suspended; also report the total without them
+    add!(c, "days_over_1h", count(>=(3600), d.seconds))
+    add!(c, "solve_hours_excl_days_over_1h", sum(d.seconds[d.seconds .< 3600]) / 3600)
     add!(c, "seconds_median", median(d.seconds)); add!(c, "seconds_p95", quantile(d.seconds, 0.95))
     add!(c, "seconds_max", maximum(d.seconds))
     add!(c, "network_rows_mean", mean(d.rows)); add!(c, "network_rows_max", maximum(d.rows))
@@ -105,7 +123,45 @@ for c in CASES
     add!(c, "rent_share_at_cap", sum(rent[b.viol .> 1e-6]) / sum(rent))
     add!(c, "days_with_load_shed", count(>(1e-3), d.load_shed))
 end
+let secs = Float64[]
+    for t in ("rate085", "tmax100", "wind50", "cap15", "top50"), y in YEARS, c in CASES
+        f = joinpath(R, "..", t, "$(y)_$c", "daily.csv")
+        isfile(f) && append!(secs, CSV.read(f, DataFrame).seconds)
+    end
+    isempty(secs) || add!("sensitivities", "solve_hours_total", sum(secs) / 3600)
+end
 CSV.write(joinpath(R, "run_stats.csv"), stats)
+
+# ---- where the gain falls: days on which the AAR case sheds load or exceeds a limit ---------------
+# (a limit exceeded at its shadow price cap, or a base-case limit at VOLL), against all other days
+let A = reduce(vcat, [CSV.read(joinpath(R, "$(y)_AAR", "daily.csv"), DataFrame) for y in YEARS]),
+    D = reduce(vcat, [CSV.read(joinpath(R, "$(y)_DLR", "daily.csv"), DataFrame) for y in YEARS])
+    @assert A.date == D.date
+    pen = (A.load_shed .> 1e-3) .| (A.violation .> 1e-6)
+    dlp = D.total_loadpay .- A.total_loadpay; dcr = D.congestion .- A.congestion
+    ds = DataFrame(days = String[], n = Int[], aar_load_payment_M = Float64[], d_load_payment_M = Float64[],
+                   d_load_payment_pct = Float64[], d_congestion_M = Float64[], d_net_of_congestion_M = Float64[])
+    for (name, k) in (("AAR sheds load or exceeds a limit", pen), ("all other days", .!pen), ("all days", trues(length(pen))),
+                      ("days on which DLR raises the load payment", dlp .> 0))
+        push!(ds, (name, count(k), sum(A.total_loadpay[k]) / M, sum(dlp[k]) / M, 100 * sum(dlp[k]) / sum(A.total_loadpay[k]),
+                   sum(dcr[k]) / M, sum(dlp[k] .- dcr[k]) / M))
+    end
+    CSV.write(joinpath(R, "days_split.csv"), ds)
+end
+
+# ---- validation: congestion revenue against the market monitor's real-time congestion rent ---------
+# Potomac Economics, State of the Market reports 2019-2024 (pages in the report's reference list):
+# 2019-2023 "real-time congestion rent was $X million"; 2024 "congestion costs in the real-time market
+# totaled $1.9 billion".
+let imm = Dict(2019 => 1263.0, 2020 => 1406.0, 2021 => 2052.0, 2022 => 2815.0, 2023 => 2388.0, 2024 => 1900.0)
+    vc = DataFrame(year = Int[], monitor_rt_congestion_M = Float64[], model_aar_congestion_M = Float64[], ratio = Float64[])
+    for y in sort(collect(keys(imm)))
+        m = ann[(ann.year .== y) .& (ann.case .== "AAR"), :congestion][1] / M
+        push!(vc, (y, imm[y], m, m / imm[y]))
+    end
+    push!(vc, (0, sum(vc.monitor_rt_congestion_M), sum(vc.model_aar_congestion_M), sum(vc.model_aar_congestion_M) / sum(vc.monitor_rt_congestion_M)))
+    CSV.write(joinpath(R, "validation_congestion.csv"), vc)      # year 0 = 2019-2024 total
+end
 
 # ---- energy served by load zone -------------------------------------------------------------------
 ze = DataFrame(year = Int[], zone = String[], twh = Float64[])
