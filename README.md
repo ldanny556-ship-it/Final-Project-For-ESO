@@ -89,6 +89,14 @@ julia --project=. scripts/09_sensitivity.jl
 `YEARS="2019 2022 2025"` in front of a `run_all.sh` command runs a subset of years; the
 sensitivity table compares each experiment with the main run over the same complete years.
 
+The report's sensitivities were run on 2019, 2022 and 2025 with one command that puts all five
+experiments' jobs in a single queue (about 3 hours with 8 at a time), followed by the summaries
+listed at the top of the script:
+
+```
+bash scripts/run_sensitivities.sh 8
+```
+
 ## Outputs
 
 | File | Contents |

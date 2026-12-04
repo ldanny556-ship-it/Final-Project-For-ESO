@@ -173,8 +173,9 @@ plot!(p1, yrs, rows.actual_system, label = "ERCOT actual, all hours", color = AC
 plot!(p1, yrs, rows.actual_system_normal, label = "ERCOT actual, hours < \$200", color = ACTUAL_C, lw = 2, ls = :dash, marker = :circle, ms = 5, msw = 0)
 plot!(p1, yrs, rows.model_system, label = "Model ($case)", color = MODEL_C, lw = 2, marker = :diamond, ms = 6, msw = 0)
 
-p2 = plot(title = "(b) West minus North price by hour, hours < 200 \$/MWh", ylabel = "\$/MWh",
-          xlabel = "hour beginning (CST)", legend = :outerbottom, legend_columns = 2, xticks = 0:3:21, xlims = (-0.5, 23.5))
+p2 = plot(title = "(b) West minus North price by hour (CST), hours < \$200", ylabel = "\$/MWh",
+          legend = :outerbottom, legend_columns = 2, xlims = (-0.5, 23.5),
+          xticks = (0:3:21, [lpad(h, 2, '0') * ":00" for h in 0:3:21]))   # hour beginning
 hline!(p2, [0], color = "#bbbbbb", lw = 1, label = "")
 plot!(p2, pooled.hour, pooled.actual, label = "ERCOT actual", color = ACTUAL_C, lw = 2, ls = :dash, marker = :circle, ms = 4, msw = 0)
 plot!(p2, pooled.hour, pooled.model, label = "Model ($case)", color = MODEL_C, lw = 2, marker = :diamond, ms = 5, msw = 0)
