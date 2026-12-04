@@ -25,11 +25,13 @@ M = 1e6
 # with a gray midpoint. See the dataviz notes in README.
 SLOT = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"]
 INK, INK2, GRID = "#191919", "#666666", "#bbbbbb"
+# Sizes are for the report page: size / 100 = inches at full scale (Figure 1 spans the text width,
+# Figures 2a and 2b sit side by side), saved at 300 dpi.
 gr()
 default(fontfamily = "Helvetica", guidefontcolor = INK2, tickfontcolor = INK2, titlefontcolor = INK,
         foreground_color_axis = GRID, foreground_color_border = GRID, gridalpha = 0.12, framestyle = :axes,
-        legendfontcolor = INK, legend_foreground_color = nothing, titlefontsize = 11, guidefontsize = 9,
-        tickfontsize = 8, legendfontsize = 8)
+        legendfontcolor = INK, legend_foreground_color = nothing, titlefontsize = 9, guidefontsize = 8,
+        tickfontsize = 7, legendfontsize = 7, dpi = 300)
 partial = [!c for c in years.complete]
 xlabels = years.year .* [p ? "*" : "" for p in partial]
 note = any(partial) ? "  (* = part of the year)" : ""
@@ -40,8 +42,8 @@ parts = [(:d_congestion, "Congestion revenue"), (:d_prod_cost, "Production cost"
          (:d_other_revenue, "Other zero-cost units' revenue")]
 x = 1:size(years, 1)
 p1 = plot(title = "Change in what loads pay, DLR minus AAR, and where it comes from" * note,
-          ylabel = "\$ million per year", legend = :outerright, xticks = (x, xlabels), size = (1100, 430),
-          left_margin = 5Plots.mm, bottom_margin = 4Plots.mm)
+          ylabel = "\$ million per year", legend = :outerright, xticks = (x, xlabels), size = (680, 290),
+          left_margin = 3Plots.mm, bottom_margin = 2Plots.mm)
 hline!(p1, [0], color = GRID, lw = 1, label = "")
 pos = zeros(length(x)); neg = zeros(length(x))
 for (k, (col, label)) in enumerate(parts)
@@ -54,7 +56,7 @@ end
 scatter!(p1, x, years.d_load_payment ./ M, color = INK, markershape = :diamond, ms = 7, msw = 0,
          label = "Total change in load payment")
 for (i, v) in enumerate(years.d_load_payment ./ M)
-    annotate!(p1, x[i] + 0.36, v, text(@sprintf("%+.0f", v), 8, INK, :left))
+    annotate!(p1, x[i] + 0.36, v, text(@sprintf("%+.0f", v), 7, INK, :left))
 end
 lo_all = min(minimum(neg), minimum(years.d_load_payment ./ M), 0.0)
 hi_all = max(maximum(pos), maximum(years.d_load_payment ./ M), 0.0)
@@ -68,10 +70,10 @@ lim = max(maximum(abs, Z), 1.0)
 div = cgrad(["#1757ac", "#84b9f3", "#efefef", "#f5a3a3", "#c42f30"], [0, 0.35, 0.5, 0.65, 1])
 p2 = heatmap(1:size(Z, 2), 1:size(Z, 1), Z, c = div, clims = (-lim, lim), xticks = (1:size(Z, 2), xlabels),
              yticks = (1:length(ZONES), zname.(ZONES)), yflip = true, colorbar_title = "% change",
-             title = "Change in each load zone's energy payment, DLR minus AAR (%)" * note, size = (900, 330),
-             left_margin = 4Plots.mm, framestyle = :box)
+             title = "(a) Change in each zone's payment, DLR minus AAR (%)" * note, size = (400, 250),
+             left_margin = 1Plots.mm, framestyle = :box)
 for i in axes(Z, 1), j in axes(Z, 2)
-    annotate!(p2, j, i, text(@sprintf("%+.1f", Z[i, j]), 9, abs(Z[i, j]) > 0.6lim ? :white : INK))
+    annotate!(p2, j, i, text(@sprintf("%+.1f", Z[i, j]), 7, abs(Z[i, j]) > 0.6lim ? :white : INK))
 end
 savefig(p2, joinpath(figdir, "fig_zones.png"))
 
@@ -79,14 +81,14 @@ savefig(p2, joinpath(figdir, "fig_zones.png"))
 g = combine(groupby(mon, :month), :d_load_payment => sum => :gross, :d_load_payment_net_of_congestion => sum => :net,
             :aar_load_payment => sum => :base, :days => sum => :days)
 sort!(g, :month)
-p3 = plot(title = "DLR minus AAR by month, all study years pooled", ylabel = "% of AAR load payment",
-          xticks = (1:12, Dates.monthabbr.(1:12)), xlims = (0.5, 12.5), legend = :outerbottom, legend_columns = 2, size = (900, 430),
-          left_margin = 4Plots.mm)
+p3 = plot(title = "(b) DLR minus AAR by month, all years pooled", ylabel = "% of AAR load payment",
+          xticks = (1:12, first.(Dates.monthabbr.(1:12), 1)), xlims = (0.5, 12.5), legend = :bottomleft, size = (400, 250),
+          left_margin = 1Plots.mm)
 hline!(p3, [0], color = GRID, lw = 1, label = "")
-plot!(p3, g.month, 100 .* g.gross ./ g.base, color = SLOT[1], lw = 2, marker = :circle, ms = 5, msw = 0,
+plot!(p3, g.month, 100 .* g.gross ./ g.base, color = SLOT[1], lw = 2, marker = :circle, ms = 4, msw = 0,
       label = "What loads pay")
-plot!(p3, g.month, 100 .* g.net ./ g.base, color = SLOT[2], lw = 2, ls = :dash, marker = :diamond, ms = 6, msw = 0,
-      label = "What loads pay if congestion revenue is refunded to them")
+plot!(p3, g.month, 100 .* g.net ./ g.base, color = SLOT[2], lw = 2, ls = :dash, marker = :diamond, ms = 5, msw = 0,
+      label = "Net of congestion revenue")
 savefig(p3, joinpath(figdir, "fig_monthly.png"))
 
 # ---- Main table: the whole study period --------------------------------------------------------

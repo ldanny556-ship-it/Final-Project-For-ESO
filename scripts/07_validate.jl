@@ -163,24 +163,25 @@ MODEL_C, ACTUAL_C, INK, INK2 = "#257de0", "#f47230", "#191919", "#666666"
 gr()
 default(fontfamily = "Helvetica", guidefontcolor = INK2, tickfontcolor = INK2, titlefontcolor = INK,
         foreground_color_axis = "#bbbbbb", foreground_color_border = "#bbbbbb",
-        gridalpha = 0.12, gridlinewidth = 1, framestyle = :axes, legendfontcolor = INK, legend_foreground_color = nothing)
+        gridalpha = 0.12, gridlinewidth = 1, framestyle = :axes, legendfontcolor = INK, legend_foreground_color = nothing,
+        titlefontsize = 9, guidefontsize = 8, tickfontsize = 7, legendfontsize = 7, dpi = 300)   # sized for the report page
 yrs = rows.year
 xt = (yrs, string.(yrs) .* [c ? "" : "*" for c in rows.complete])
 p1 = plot(title = "(a) System average energy price, by year", ylabel = "\$/MWh (load-weighted)",
-          legend = :outerbottom, legend_columns = 3, ylims = (0, :auto), xticks = xt,
+          legend = :outerbottom, legend_columns = 2, ylims = (0, :auto), xticks = xt,
           xlims = (minimum(yrs) - 0.4, maximum(yrs) + 0.4))
 plot!(p1, yrs, rows.actual_system, label = "ERCOT actual, all hours", color = ACTUAL_C, lw = 2, marker = :circle, ms = 5, msw = 0)
 plot!(p1, yrs, rows.actual_system_normal, label = "ERCOT actual, hours < \$200", color = ACTUAL_C, lw = 2, ls = :dash, marker = :circle, ms = 5, msw = 0)
 plot!(p1, yrs, rows.model_system, label = "Model ($case)", color = MODEL_C, lw = 2, marker = :diamond, ms = 6, msw = 0)
 
-p2 = plot(title = "(b) West minus North price by hour (CST), hours < \$200", ylabel = "\$/MWh",
+p2 = plot(title = "(b) West minus North by hour (CST), hours < \$200", ylabel = "\$/MWh",
           legend = :outerbottom, legend_columns = 2, xlims = (-0.5, 23.5),
-          xticks = (0:3:21, [lpad(h, 2, '0') * ":00" for h in 0:3:21]))   # hour beginning
+          xticks = (0:6:18, [lpad(h, 2, '0') * ":00" for h in 0:6:18]))   # hour beginning
 hline!(p2, [0], color = "#bbbbbb", lw = 1, label = "")
 plot!(p2, pooled.hour, pooled.actual, label = "ERCOT actual", color = ACTUAL_C, lw = 2, ls = :dash, marker = :circle, ms = 4, msw = 0)
 plot!(p2, pooled.hour, pooled.model, label = "Model ($case)", color = MODEL_C, lw = 2, marker = :diamond, ms = 5, msw = 0)
 
-fig = plot(p1, p2, layout = (1, 2), size = (1240, 460), left_margin = 5Plots.mm, bottom_margin = 3Plots.mm)
+fig = plot(p1, p2, layout = (1, 2), size = (720, 300), left_margin = 3Plots.mm, bottom_margin = 2Plots.mm)
 figdir = joinpath(@__DIR__, "..", "results", tag, "figures"); mkpath(figdir)
 savefig(fig, joinpath(figdir, "validation.png"))
 println("saved results/$tag/figures/validation.png", all(rows.complete) ? "" : "  (* = year not finished)")

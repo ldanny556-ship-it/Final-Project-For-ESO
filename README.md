@@ -37,6 +37,7 @@ From the repository root, in this order. Steps 1 and 3 download public data (ste
 | 7 | `julia --project=. scripts/07_validate.jl` | AAR prices against ERCOT's actual real-time load zone prices |
 | 8 | `julia --project=. scripts/08_figures.jl` | Report figures and the main table |
 | 9 | `julia --project=. scripts/09_sensitivity.jl` | Sensitivity table (after the experiments below) |
+| 10 | `julia --project=. scripts/10_report_tables.jl` | The other numbers quoted in the report, and the report's tables as LaTeX (`report/tables/`) |
 
 **Step 5.** `run_all.sh` calls `scripts/05_run.jl <year> <case>` for every year and case, AAR and
 DLR of each year first, SLR last. One year under one case is 365 daily LPs and takes roughly 30–90
@@ -90,7 +91,7 @@ julia --project=. scripts/09_sensitivity.jl
 sensitivity table compares each experiment with the main run over the same complete years.
 
 The report's sensitivities were run on 2019, 2022 and 2025 with one command that puts all five
-experiments' jobs in a single queue (about 3 hours with 8 at a time), followed by the summaries
+experiments' jobs in a single queue (about 2.5 hours with 8 at a time), followed by the summaries
 listed at the top of the script:
 
 ```
@@ -110,6 +111,11 @@ bash scripts/run_sensitivities.sh 8
 | `results/<tag>/table_main.csv` | main table of the report |
 | `results/<tag>/figures/*.png` | report figures |
 | `results/<tag>/validation_annual.csv`, `validation_hour_of_day.csv` | backup data of the validation figure |
+| `results/sensitivity.csv` | sensitivity table: DLR − AAR of each experiment next to the main run over the same years |
+| `results/main/table_cases.csv` | report Table 1: 2019–2025 totals by rating case, split into the parts of the load payment |
+| `results/main/run_stats.csv` | instance size, solve times, binding limits and where the congestion revenue comes from, by case |
+| `results/main/zone_energy.csv` | energy served in each load zone by year |
+| `results/main/heat_hours.csv`, `heat_days_2023.csv` | daylight line-hours above 40 °C (where AAR falls below the static rating) and the 2023 days they explain |
 | `results/toy/` | toy example (proposal Table 1) |
 
 The decomposition is an identity of the settlement:

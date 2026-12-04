@@ -1,0 +1,644 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{adjustbox}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\setlist[itemize]{topsep=2pt,itemsep=1pt,parsep=0pt,leftmargin=1.2em}
+\newcommand{\degC}{\,$^\circ$C}
+\newcommand{\expl}[1]{\par\vspace{-0.8ex}{\noindent\small #1\par}\vspace{0.3ex}}
+\newcommand{\repo}{\url{https://github.com/ldanny556-ship-it/Final-Project-For-ESO}}
+\newcommand{\data}[1]{\texttt{\small #1}}
+
+\begin{document}
+
+\begin{center}
+{\LARGE Dynamic Line Ratings in ERCOT: A Historical Look at Prices and What Consumers Paid\par}
+\vspace{0.4ex}
+{\large 15.S09 Optimization of Energy Systems --- Final Report\par}
+\vspace{1.5ex}
+{\large Danny Levine\par}
+\vspace{0.5ex}
+December 9, 2026\par
+\vspace{0.5ex}
+{\small Code, data and results: \repo}
+\end{center}
+
+%==================================================================================================
+\section{Motivation and what is already known}
+
+Throughout the United States, and the world, electric load is expected to increase dramatically.
+This is largely due to data centers, but population growth and increasing electrification, such as
+electric vehicles, also contribute. Though forecasts vary significantly, from close to 2\% per year
+for the U.S.\ through 2030 according to the International Energy Agency~\cite{iea} to 5.7\% per
+year in utilities' own forecasts compiled by Grid Strategies~\cite{gridstrategies}, either way there
+is going to be a lot of new demand to serve. Texas is a sharp example: ERCOT's load grew 27\% from
+2019 to 2025, and load in its West zone, driven by oil and gas, nearly doubled
+(Table~\ref{tab:years}). In response, utilities and developers are looking for faster, cheaper
+alternatives to building new transmission. One such possibility is Dynamic Line Rating (DLR). This
+is the process by which we allow the rating of a transmission line to flex according to its
+environment, notably wind speed, ambient temperature, and solar heating. In theory, this could
+provide a cheap, rapid way to unlock transmission capacity on the grid we already have.
+
+For most short and medium-length lines, the limit is thermal rather than set by voltage or
+stability. A line can carry current until the conductor reaches its maximum safe temperature,
+typically in the range of 75 to 100 degrees Celsius, past which it sags too close to the ground or
+starts to lose strength. The rating comes from the heat balance in IEEE 738~\cite{ieee738}: Joule
+heating ($I^2R$) + solar heating = convective cooling + radiative cooling. Historically, most U.S.
+transmission owners and ISOs have used either a static or a seasonal rating~\cite{fercstaff}.
+Static ratings assume worst-case weather year-round, while seasonal ratings separate by season to
+arrive at a slightly more appropriate rating. An ambient-adjusted rating (AAR) updates at least
+hourly with forecast or actual air temperature, and often accounts for day vs.\ night (solar
+heating), but wind is still assumed conservatively. FERC Order 881 requires AARs from the
+transmission providers it regulates~\cite{order881}, and PJM became the first RTO to implement them
+in March 2026~\cite{pjm}. Dynamic line rating, the focus of our research, updates in real time or
+near real time using wind as well as temperature and sun. Wind is where most of the extra capacity
+comes from.
+
+Beyond the ISO itself, DLR matters to several groups, and not all in the same direction. Generators
+behind a constraint, like wind in West Texas, would see higher prices when it relaxes, while generators inside load pockets
+would see lower ones. Consumers pay the zonal price, so they care whether DLR actually lowers it.
+Transmission owners earn a regulated return on new lines, not on getting more out of old ones, so
+they have little reason to push for DLR, and FERC's 2024 DLR rulemaking is still
+pending~\cite{anopr}.
+
+In the field, PPL Electric reported congestion costs on one line falling on the order of \$64
+million between winters after installing DLR~\cite{inl}. Three modeling papers are closest to ours,
+all on Texas. Lee, Nair, and Sun~\cite{lee} compare static, AAR, and DLR on a 2,000-bus synthetic
+ERCOT grid with 2016 weather and an N-1 secure DC OPF, and find DLR cuts annual system cost by about
+\$776 million (7.5\%), capturing 77\% of the possible congestion savings versus 35\% for AAR.
+Rabecq, Lee, and Sun~\cite{rabecq} move to a multi-period AC OPF with transient conductor
+temperature on two-week windows in 2024, and find DLR raises average line capacity 43--52\% over
+static ratings, with transient effects adding little. Lu et al.~\cite{lu} build a 123-bus Texas
+system with 2017--2021 weather and, in a unit commitment case study, find hourly DLR lowers average
+LMPs by 3.6\%. Our optimization model follows these, in particular the N-1 secure DC OPF with
+emergency ratings and lazy contingency constraints of~\cite{lee}; what we change is the time span,
+the baseline, and what we measure.
+
+What is missing is the consumer side over real history. Lee et al.\ report system cost, not what
+customers pay, and in a nodal market much of the effect of relaxing a constraint is a transfer
+between generators and loads. Lu et al.\ report prices, but only for a short case study. ERCOT is
+also not subject to Order 881 and has used temperature-adjusted ratings for years~\cite{fercstaff},
+so comparing DLR against static ratings likely overstates what Texas would have gained.
+
+\paragraph{What this study adds.} We re-run ERCOT's market hour by hour for every day of 2019--2025
+(2,557 days) and report how load payments would have changed under DLR, with AAR as the baseline.
+(i)~DLR would have lowered what loads paid by \$2.8 billion (3.1\%), while production cost falls by
+only \$62 million (0.15\%). (ii)~86\% of the change is congestion revenue, a transfer that in ERCOT
+partly returns to loads; net of it the gain is 0.4\%. (iii)~Against static ratings the gain would
+look 3.7 times larger, and in the record heat of 2023 AAR falls below static ratings. The result
+depends most on the assumption we consider weakest, how tight the synthetic network is: with ratings
+15\% lower, the gain is five times larger as a share of load payments and 2.9\% net of congestion
+revenue. It depends little on how generous DLR is: capped at 1.5 times static, or installed on only
+the 50 most congested lines, DLR keeps almost all of it (Section~\ref{sec:sens}).
+
+%==================================================================================================
+\section{Problem statement}
+
+ERCOT runs a market that decides, every five minutes in real time and hour by hour a day ahead, how
+much each power plant in Texas should produce. It picks the cheapest set of offers that meets demand
+everywhere on the grid, as long as no transmission line carries more power than its rating allows,
+the system could survive losing any one major line, and no plant ramps faster than it physically
+can. When a line hits its limit, ERCOT has to run a more expensive plant on the far side of it, and
+prices on either side split apart. Consumers pay the average price in their load zone (Houston,
+North, South, or West), so these splits go straight into their bills.
+
+We adjust line ratings to assess the impact of AAR and DLR. Using ERCOT's historical demand, wind
+and solar output, and weather, we re-run the dispatch for every day from 2019 to 2025 three times:
+with static ratings, with ambient-adjusted ratings, and with dynamic ratings calculated from the
+actual wind, temperature, and sunlight at each line. We want to know how much consumers in each
+load zone would have paid for electricity if Texas had been using DLR, and how much less wind and
+solar would have been curtailed. We also separate how much of the change is a real saving and how
+much is money moving between consumers, generators, and the holders of congestion revenue, since
+that split is what regulators and utilities would argue over.
+
+%==================================================================================================
+\section{Optimization model}
+\label{sec:model}
+
+The model is the multi-period DC OPF from class with security constraints and hourly line ratings,
+solved once per day ($T=24$) for every day of 2019--2025 and each rating case $r$; consecutive days
+are linked through the ramp limits. Ratings are computed beforehand from weather data and enter as
+parameters. Relative to the proposal, limits that no dispatch can meet are now priced the way ERCOT
+prices them, the generic transmission constraints are dropped (Section~\ref{sec:changed}), and the
+outaged line is excluded from its own contingency.
+
+\paragraph{Sets and indices.} Buses $i,j\in N$ (reference bus $i_0$); lines $(i,j)\in E$, with
+$\delta^+(i)=\{j:(i,j)\in E\}$ and $\delta^-(i)=\{j:(j,i)\in E\}$; overhead lines eligible for
+AAR/DLR $E^D\subseteq E$ (transformers excluded); thermal generators $g\in G$, zero-cost plants
+(wind, solar, hydro, biomass) $w\in W$, and loads $d\in D$, with $G_i,W_i,D_i$ those at bus $i$;
+screened contingencies $c\in E^C\subseteq E$ (every branch whose outage does not island a bus);
+load zones $z\in Z$ with buses $N_z$; hours $t\in[1,T]$; rating cases
+$r\in\{\mathrm{SLR},\mathrm{AAR},\mathrm{DLR}\}$.
+
+\paragraph{Parameters.} $p^D_{dt}$ [MW]: demand; $\overline P_{wt}$ [MW]: available wind, solar
+and hydro; $C_{gt}$ [\$/MWh]: incremental energy cost (gas units: heat rate $\times$ that day's gas
+price; coal, nuclear and oil: 2025 EIA cost); $P^{\max}_g$ [MW]: capacity; $\mathrm{Ramp}_g$
+[MW/h]: ramp limit; $P_{g0}$ [MW]: output in the last hour of the previous day; $B_{ij}$ [MW/rad]:
+susceptance; $L_{ij,c}$: line outage distribution factor (share of line $c$'s flow that moves onto
+$(i,j)$ if $c$ trips); $F^{\max,r}_{ijt}$ [MW]: rating under case $r$, with emergency rating
+$F^{E,r}_{ijt}=\eta^E F^{\max,r}_{ijt}$ ($\eta^E=1.146$ as in~\cite{lee}); $C^{\mathrm{VOLL}}=\$5{,}000$/MWh:
+value of lost load; $\pi_{ij}$ [\$/MW]: ERCOT's shadow price cap for an N-1 limit on line $(i,j)$:
+\$4,500 above 200\,kV, \$3,500 for 100--200\,kV, \$2,800 below 100\,kV~\cite{ercotcaps}.
+
+\paragraph{Ratings.} The synthetic grid has no conductor data, so we assign a standard ACSR
+conductor by voltage class (795\,kcmil Drake below 200\,kV, 954\,kcmil Cardinal below 345\,kV,
+2156\,kcmil Bluebird at 345\,kV), solve the steady-state IEEE 738 heat balance at the maximum
+conductor temperature $T^{\max}=75$\degC, and scale each line's static rating by the resulting
+current ratio:
+\[
+I^r_{ijt}=\sqrt{\frac{q^{c}(T^{\max},T^{a}_{ijt},v_{ijt},\phi_{ijt})+q^{\mathrm{rad}}(T^{\max},T^{a}_{ijt})-q^{s}_{ijt}}{R(T^{\max})}},
+\qquad F^{\max,r}_{ijt}=\frac{I^r_{ijt}}{I^{\mathrm{SLR}}_{ij}}\,F^{\max,\mathrm{SLR}}_{ij},
+\]
+with convective cooling $q^c$, radiative cooling $q^{\mathrm{rad}}$, solar heating $q^s$, air
+temperature $T^a$, wind speed $v$, and wind angle $\phi$ between the wind and the line. Both
+currents are at $T^{\max}$, so the resistance cancels and the ratio depends on the conductor only
+through its diameter. SLR uses standard conservative inputs (40\degC\ air, 0.61\,m/s crosswind,
+full sun); AAR uses actual $T^a$ and day/night sun but keeps the conservative wind; DLR uses actual
+$T^a$, $v$, $\phi$, and sun. Unlike~\cite{lee}, we let DLR fall below AAR on hot, still afternoons,
+since the heat balance allows it. Lines outside $E^D$ keep their static rating. Averaged over all
+hours, AAR raises overhead line ratings to 1.43 times static and DLR to 2.10 times
+(Table~\ref{tab:main}).
+
+\paragraph{Decision variables} (all continuous). $P_{gt}\ge0$ [MW]: thermal output; $P_{wt}\ge0$
+[MW]: dispatched wind, solar and hydro; $f_{ijt}$ [MW]: line flow (free); $\theta_{it}$ [rad]:
+voltage angle (free); $p^{LS}_{dt}\ge0$ [MW]: load shed; $s_{ijt}\ge0$, $s_{ijt,c}\ge0$ [MW]: flow
+above the rating of line $(i,j)$ in the base case and after outage $c$.
+
+\paragraph{Objective.} For each day and rating case $r$, minimize total generation cost plus
+penalties on load shed and on flow above a rating:
+\[
+\begin{aligned}
+\min_{P,\,f,\,\theta,\,p^{LS},\,s}\ \sum_{t=1}^{T}\Big(&\sum_{g\in G}C_{gt}P_{gt}+\sum_{d\in D}C^{\mathrm{VOLL}}p^{LS}_{dt}\\
+&+\sum_{(i,j)\in E}C^{\mathrm{VOLL}}s_{ijt}+\sum_{c\in E^C}\ \sum_{(i,j)\in E\setminus\{c\}}\pi_{ij}\,s_{ijt,c}\Big).
+\end{aligned}
+\]
+Wind and solar have no fuel cost, so they do not appear; the load-shed term keeps the LP feasible.
+The overload terms copy how ERCOT's real-time market treats a limit that no dispatch can meet: it is
+relaxed at its shadow price cap~\cite{ercotcaps} rather than forcing load to be shed elsewhere
+(ERCOT's cap for base-case limits, \$5,251/MW, is close to our $C^{\mathrm{VOLL}}$).
+
+\paragraph{Constraints.}
+\begin{equation}
+\textstyle\sum_{g\in G_i}P_{gt}+\sum_{w\in W_i}P_{wt}-\sum_{d\in D_i}(p^D_{dt}-p^{LS}_{dt})=\sum_{j\in\delta^+(i)}f_{ijt}-\sum_{j\in\delta^-(i)}f_{jit}
+\qquad\forall i,t \label{eq:bal}
+\end{equation}
+\expl{Power balance: what bus $i$ injects equals the net flow out on its lines. The dual $\lambda_{it}$ is the LMP.}
+\begin{equation}
+f_{ijt}=B_{ij}(\theta_{it}-\theta_{jt}),\qquad \theta_{i_0t}=0\qquad\forall (i,j)\in E,\,t \label{eq:flow}
+\end{equation}
+\expl{DC power flow (``Ohm's law''): flow on a line follows the angle difference across it.}
+\begin{equation}
+-F^{\max,r}_{ijt}-s_{ijt}\le f_{ijt}\le F^{\max,r}_{ijt}+s_{ijt}\qquad(\mu^-_{ijt},\mu^+_{ijt})\qquad\forall (i,j)\in E,\,t \label{eq:base}
+\end{equation}
+\expl{Each line stays within its rating under case $r$, or pays $C^{\mathrm{VOLL}}$ per MW above it; $\mu^\pm_{ijt}$ are the congestion rents.}
+\begin{equation}
+-F^{E,r}_{ijt}-s_{ijt,c}\le f_{ijt}+L_{ij,c}\,f_{ct}\le F^{E,r}_{ijt}+s_{ijt,c}\qquad\forall c\in E^C,\ (i,j)\in E\setminus\{c\},\ t \label{eq:n1}
+\end{equation}
+\expl{If line $c$ trips, its flow shifts onto the other lines, which must stay within emergency ratings (N-1) or pay
+ERCOT's cap $\pi_{ij}$ per MW above them. The outaged line is not monitored in its own contingency.
+(\ref{eq:base}) and (\ref{eq:n1}) are the only constraints that change across cases.}
+\begin{equation}
+0\le P_{gt}\le P^{\max}_g,\qquad 0\le P_{wt}\le\overline P_{wt},\qquad 0\le p^{LS}_{dt}\le p^D_{dt}\qquad\forall g,w,d,t \label{eq:bounds}
+\end{equation}
+\expl{Plants stay under capacity, wind and solar can be curtailed but not exceed what the weather allows, and
+load shed is at most demand.}
+\begin{equation}
+-\mathrm{Ramp}_g\le P_{gt}-P_{g,t-1}\le\mathrm{Ramp}_g\qquad\forall g,\ t\in[1,T] \label{eq:ramp}
+\end{equation}
+\expl{Plants can only change output so fast from one hour to the next (20\% of capacity per hour for nuclear,
+60\% for coal and gas steam units). $P_{g0}$ is the previous day's last hour, so days link up.}
+
+\paragraph{What we compute from the solution.} From the financial balance in class (load payment =
+generation revenue + ISO congestion revenue), for each case $r$ and load zone $z$:
+\begin{gather*}
+\mathrm{LoadPay}^r_z=\sum_t\sum_{i\in N_z}\lambda^r_{it}\sum_{d\in D_i}\big(p^D_{dt}-p^{LS,r}_{dt}\big),\\
+\mathrm{GenRev}^r=\sum_t\sum_i\lambda^r_{it}\Big(\sum_{g\in G_i}P^r_{gt}+\sum_{w\in W_i}P^r_{wt}\Big),
+\end{gather*}
+with congestion revenue $\mathrm{CR}^r=\sum_z\mathrm{LoadPay}^r_z-\mathrm{GenRev}^r$, equal to the sum
+over binding limits of $\mu$ times the limit (plus any overload); the identity holds every day to
+solver tolerance. ERCOT settles load at the zone's load-weighted average LMP, so
+$\mathrm{LoadPay}^r_z$ is the zone's energy bill. The main result is
+$\mathrm{LoadPay}^{\mathrm{DLR}}_z-\mathrm{LoadPay}^{\mathrm{AAR}}_z$, split into a real saving and
+transfers:
+\begin{equation}
+\Delta\mathrm{LoadPay}=\underbrace{\Delta\mathrm{ProdCost}}_{\text{real saving}}
++\underbrace{\Delta\mathrm{ThermalMargin}+\Delta\mathrm{ZeroCostRev}+\Delta\mathrm{CR}}_{\text{transfers}},
+\label{eq:decomp}
+\end{equation}
+where $\mathrm{ProdCost}=\sum_t\sum_g C_{gt}P_{gt}$, the thermal margin is thermal units' revenue
+minus $\mathrm{ProdCost}$, and $\mathrm{ZeroCostRev}$ is the revenue of wind, solar and other
+zero-cost plants. Only $\Delta\mathrm{ProdCost}$ changes the resources used; the rest moves money.
+Congestion revenue pays holders of congestion revenue rights (CRRs), whose auction revenue flows
+back to loads, so we report the change both as billed and net of $\Delta\mathrm{CR}$. We also record curtailment $\sum_t(\overline P_{wt}-P^r_{wt})$.
+
+\paragraph{Problem class and solver.} A linear program: leaving out unit commitment keeps every
+variable continuous, so the duals of (\ref{eq:bal}) are prices; with binaries we would have to fix
+commitments and re-solve. We solve the equivalent PTDF form and, like~\cite{lee}, add network rows
+only when violated (Appendix~\ref{app:solve}): a day needs about two rounds and a few hundred rows
+instead of the $5.8\times10^8$ limits of the full problem. Gurobi~13~\cite{gurobi} through
+JuMP~\cite{jump} returns basic solutions, so the duals are well defined; HiGHS~\cite{highs} gives
+the same LMPs on the toy example.
+
+\paragraph{What the model deliberately leaves out.}
+\begin{itemize}
+\item \emph{Unit commitment, minimum output, start-up costs, and bidding.} Units can go to zero and
+offer at marginal cost, so price levels are low (Section~\ref{sec:valid}), but equally in all three
+cases, and we care about the difference.
+\item \emph{Thermal outages, scarcity pricing (ORDC) and reserves.} Every thermal unit is available
+at full capacity once it enters service. Outages and scarcity pricing drove much of what consumers
+paid in events like Winter Storm Uri, and a cost-based dispatch cannot reproduce them, so we compare
+prices with ERCOT's only over hours below \$200/MWh.
+\item \emph{Losses and AC power flow.} ERCOT's LMPs do not price marginal losses~\cite{losses}, so a
+lossless DC model matches how ERCOT prices energy. Rabecq et al.~\cite{rabecq} also found transient
+thermal effects add little over steady-state DLR.
+\item \emph{Generic transmission constraints (GTCs).} ERCOT's stability limits, like West Texas
+export, are defined on real ERCOT elements that the synthetic grid does not have, so any mapping
+would be arbitrary. They are not thermal, so DLR would not relax them; without them thermal limits
+bind more often than in ERCOT, which likely overstates DLR's value.
+\item \emph{Batteries.} The 2025 case has 14.3\,GW of batteries. Modeling them needs state of
+charge across hours and days; they would shave some of the congestion that DLR relieves, most in
+the later years.
+\item \emph{Forecast error and critical spans.} Actual weather at each line's midpoint gives an
+upper bound on DLR's value; a real operator would use a conservative forecast and the worst span on
+the line. We test a reduced wind speed as a sensitivity.
+\item \emph{The real ERCOT network.} It is restricted (CEII), so we use the synthetic grid and hold
+it fixed across years, even though ERCOT built new lines over this period. This is our weakest
+assumption; we test how tight its ratings are (Section~\ref{sec:sens}) and check prices against
+ERCOT's (Section~\ref{sec:valid}).
+\item \emph{Congestion revenue rights.} ERCOT's CRR auction revenue flows back to loads and partly
+offsets congestion; we report congestion revenue separately so it can be netted out.
+\end{itemize}
+
+%==================================================================================================
+\section{Data and experimental design}
+
+\paragraph{Data we used and where it comes from} (full URLs in the references).
+\begin{itemize}
+\item \emph{Network:} the TAMU Texas2k series25 synthetic grid as prepared for the course, with EIA
+2025 fuel costs~\cite{texas2k}: 2,751 buses, 5,344 branches (3,993 of them overhead lines), 1,099
+generators and 1,165 loads, with substation coordinates, impedances and static ratings.
+\item \emph{Weather:} NASA POWER hourly data~\cite{power} for every grid cell
+(0.5$^\circ\times$0.625$^\circ$) with a line midpoint or a wind or solar plant: MERRA-2~\cite{merra2}
+air temperature and wind at 10 and 50\,m, and CERES solar irradiance.
+\item \emph{Load, wind, solar, hydro and fuel:} ERCOT hourly load by weather zone~\cite{ercotload}
+and 15-minute generation by fuel~\cite{fuelmix}; plant online dates from EIA-860M~\cite{eia860m};
+daily Henry Hub gas prices~\cite{henryhub}.
+\item \emph{Validation:} ERCOT historical real-time load zone prices~\cite{rtmprices}.
+\end{itemize}
+
+\paragraph{Synthetic pieces and how we build them.} We split each hour's ERCOT weather-zone load
+across that zone's buses in proportion to their base-case load, keeping the real timing and
+geography of demand. Each generator enters service in the month EIA-860M lists it as operating.
+Each wind and solar plant gets an hourly shape from the weather at its bus (a generic turbine power
+curve at 100\,m for wind, irradiance for solar), and every hour is scaled so that the fleet total
+equals ERCOT's actual output; hydro output is spread over hydro units by capacity. Gas units' cost is
+the EIA heat rate of their technology, scaled by the unit's relative efficiency in the original TAMU
+case, times the day's Henry Hub price. ERCOT's eight weather zones map to its four large load zones. Nothing is randomly generated: every hourly input is a real observation, and
+only the placement onto synthetic buses is an assumption. One consequence: ERCOT's metered wind and
+solar output is already net of the curtailment that actually happened, so the model's curtailment is
+curtailment beyond it.
+
+\paragraph{Cleaning.} All series run on Central Standard Time without daylight saving, as in the
+course data: we shift ERCOT's daylight-saving hours, and on the fall-back day move the repeated
+hour, which the Fuel Mix Report lists after midnight, back into time order. Days without a gas
+quote take the previous quote. The inputs reproduce ERCOT's hourly load in every weather zone and
+its hourly wind, solar and hydro output (e.g.\ 488\,TWh and an 83.7\,GW peak in 2025).
+
+\paragraph{Experiments and why.} The \emph{main study} runs all three rating cases for every day
+of 2019--2025: 21 one-year runs, 7,671 daily LPs. Seven years cover low gas prices (2019--20),
+Winter Storm Uri (2021), the 2022 gas price spike, the 2023 heat, and the fastest load growth
+(2024--25), so the consumer-side result rests on evidence across conditions. AAR is the main
+baseline, closest to ERCOT's practice; SLR is the naive one, for comparison with~\cite{lee}. The
+\emph{sensitivities} rerun 2019, 2022 and 2025 (low, high and highest congestion; 21 more runs):
+(a)~every static rating $\times\,0.85$, the test of our weakest assumption, and (b)~$T^{\max}=100$\degC,
+both rerunning AAR and DLR; (c)~half the wind speed, for a conservative forecast and the worst span;
+(d)~DLR capped at 1.5 times static, for terminal equipment; and (e)~DLR on only the 50 overhead lines
+with the most congestion rent in the main AAR runs, as a utility might deploy sensors. We check the
+AAR case against ERCOT's actual prices.
+
+\paragraph{Instance size, solver, hardware and solve times.} Each daily LP has about 54,000
+variables (1,099 units and 1,165 loads over 24 hours), 24 balance rows, 3,312 ramp rows, and the
+network rows that the constraint generation adds (on average 170 under DLR, 272 under AAR and 503
+under SLR; at most 2,167). We ran on a laptop with 10 cores (12 threads) and 32\,GB of memory, eight
+one-year runs at a time with one thread per LP, in Julia with Gurobi 13.0. The median day solved in
+5.6--6.1\,s including every round and the 95th percentile in 13--15\,s; the 21 main runs took about
+15 hours of solver time (about 4 hours of wall-clock time), and the 21 sensitivity runs about 2.3
+hours. Every day of every run solved on its first attempt. All code, input data and result data
+are in the GitHub repository, whose README gives the commands to reproduce every table and figure.
+
+%==================================================================================================
+\section{Results}
+
+\subsection{What loads would have paid}
+
+Table~\ref{tab:main} carries the main finding. Under AAR, loads would have paid \$89.0 billion for
+energy over 2019--2025. With DLR they would have paid \$2.77 billion (3.1\%) less, but production
+cost falls by only \$62 million (0.15\%), about one forty-fifth as much. The rest is transfers:
+congestion revenue falls \$2.38 billion (86\% of the change), thermal generators' margin \$227
+million, and wind and solar revenue \$90 million. Net of congestion revenue, loads gain \$383
+million (0.4\%). In our proposal's terms this is the interesting result: load payments move very
+differently from production cost, and DLR's effect on consumers is mostly a transfer, though mostly
+from congestion revenue rather than from generators. If that revenue returns to loads through CRRs,
+the net gain is below the 1\% we set as a null result, though not in a tighter network
+(Section~\ref{sec:sens}).
+
+\begin{table}[t]
+\centering\small
+\begin{adjustbox}{max width=\textwidth}
+\input{tables/table_cases}
+\end{adjustbox}
+\caption{Totals over 2019--2025 (2,557 days) under each rating case. The five parts add up to the
+total load payment (Eq.~\ref{eq:decomp}); only production cost is a real saving. Backup data:
+\data{results/main/table\_cases.csv}.}
+\label{tab:main}
+\end{table}
+
+DLR also cuts wind and solar curtailment by 2,591\,GWh (24\%) and load shed by 15\,GWh (17\%). It
+raises the average overhead line rating from 1.43 to 2.10 times static, yet congestion revenue falls
+only 25\%: under AAR, 68\% of congestion revenue comes from limits on transformers and other
+branches that DLR does not change, and under DLR this rises to 92\%
+(\data{results/main/run\_stats.csv}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_decomposition.png}
+\caption{Change in what loads pay for energy under DLR relative to AAR, by year, split into the
+parts of Eq.~(\ref{eq:decomp}) (negative: loads pay less). Backup data:
+\data{results/main/dlr\_vs\_aar.csv}.}
+\label{fig:decomp}
+\end{figure}
+
+Figure~\ref{fig:decomp} shows the change growing from $-0.6$\% to $-1.5$\% a year in 2019--2022 to
+$-4.1$\% to $-6.7$\% in 2023--2025, with congestion revenue the largest part every year. Two things
+drive the growth. West zone load nearly doubled, from 41\,TWh in 2019 to 78\,TWh in 2025, on a
+network we hold fixed, so the lines into the West bind more and more often; in 2025, 36\% of the AAR
+case's congestion revenue came from limits that no dispatch could meet (Table~\ref{tab:years}). And
+2023 had the hottest summer of the period (Section~\ref{sec:baseline}).
+
+\subsection{Who gains: zones and seasons}
+
+The gain is uneven (Figure~\ref{fig:zones}a). The West pays 9.0\% less over the period and 25.8\%
+less in 2025; North and South pay 2.9\% and 2.6\% less, much of it in 2023; Houston pays slightly
+more in every year (0.5\% overall). In the model the West is not the low-price export area we
+expected in the proposal but an import pocket: its AAR price averages \$48/MWh in 2025 against
+\$26--29 elsewhere. Relaxing the lines into it lowers its price, so its wind and solar plants earn
+slightly less, not more; and as zone prices converge, Houston, the cheapest zone, pays a little more,
+the same sign as in our toy example. The gain is also seasonal (Figure~\ref{fig:zones}b): under 1\%
+from November to March, peaking in August at 8.5\% of the AAR load payment, when load is highest
+and AAR derates lines in the afternoon heat. Net of congestion revenue, only August shows a gain
+above 1\%.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.495\textwidth]{figures/fig_zones.png}\hfill
+\includegraphics[width=0.495\textwidth]{figures/fig_monthly.png}
+\caption{(a) Change in each load zone's energy payment under DLR relative to AAR, \% of the zone's
+AAR payment. (b) DLR minus AAR by calendar month, pooled over 2019--2025, as billed and net of
+congestion revenue, \% of the AAR load payment. Backup data: \data{results/main/dlr\_vs\_aar.csv},
+\data{dlr\_vs\_aar\_monthly.csv}.}
+\label{fig:zones}
+\end{figure}
+
+\subsection{The baseline matters, and the 2023 heat}
+\label{sec:baseline}
+
+Moving from SLR to AAR alone lowers what loads pay by \$7.5 billion over the period
+(Table~\ref{tab:main}), mostly congestion revenue, so DLR measured against SLR would show a \$10.2
+billion gain, 3.7 times the gain against AAR. This supports the premise of the proposal: since ERCOT
+already uses temperature-adjusted ratings, comparing DLR with static ratings overstates what Texas
+would have gained.
+
+2023 is the exception: static ratings are 0.5\% \emph{cheaper} for loads than AAR. SLR assumes
+40\degC\ air, so AAR falls below it in hotter daylight hours, and from June to September 2023,
+13.9\% of daylight overhead line-hours were above 40\degC\ (17.2\% in the North zone), against
+0.2--6.1\% in the other years. On the 55 days of 2023 when more than 10\% of the North zone's
+daylight line-hours were that hot, loads would have paid \$491 million less under static ratings
+than under AAR, and \$432 million more on the other 310 days (\data{results/main/heat\_hours.csv},
+\data{heat\_days\_2023.csv}). Static ratings overstate capacity exactly when the grid is most
+stressed, another reason AAR, not SLR, is the right baseline.
+
+\subsection{Sensitivity: how tight the network is, and how generous DLR is}
+\label{sec:sens}
+
+Table~\ref{tab:sens} reruns 2019, 2022 and 2025, over which the main study's gain is \$1.40 billion
+(3.0\%). Its size depends most on the assumption we consider weakest. With every static rating 15\%
+lower (a), loads would pay 30\% more under AAR, load is shed on 500 of the 1,095 days instead of
+256, and DLR's gain grows to \$9.0 billion, 14.6\% of the load payment (12--15\% in each year). Most
+of it is still congestion revenue, but generators' margins also fall (\$1.1 billion for thermal
+units, \$0.5 billion for wind and solar), as more prices are set by shed load, which DLR partly
+relieves; net of congestion revenue the gain is \$1.8 billion (2.9\%), above our 1\% threshold.
+Rating conductors at 100\degC\ (b) makes AAR less generous, 1.22 instead of 1.43 times static on
+average, so the AAR network is again tighter and the gain rises to 5.0\%, most of it
+in 2025 (12.5\%, against 6.5\% in the main study).
+
+The result depends much less on how generous DLR is. With half the wind speed (c), DLR averages 1.77
+instead of 2.10 times static and the gain halves to 1.4\%, with almost nothing left net of congestion
+revenue (in 2019 loads even pay 0.2\% more). Capping DLR at 1.5 times static (d), which brings its
+average to 1.49, within the 1.43--1.52 that Rabecq et al.~\cite{rabecq} find, keeps 98\% of the
+gain: most of DLR's value comes from hours when it is below 1.5 times static, not from windy hours
+when it is far above. And DLR on only the 50 overhead lines with the most congestion rent under AAR
+(e), about 1\% of them, captures the whole gain, though we picked those lines with hindsight from
+the same years.
+
+\begin{table}[t]
+\centering\small
+\begin{adjustbox}{max width=\textwidth}
+\input{tables/table_sensitivity}
+\end{adjustbox}
+\caption{DLR minus AAR under each sensitivity, summed over 2019, 2022 and 2025. Experiments (a) and
+(b) rerun both AAR and DLR, so their change is against their own AAR case; (c)--(e) change only DLR.
+Backup data: \data{results/sensitivity.csv}; mean ratings from each experiment's
+\data{summary\_annual.csv}.}
+\label{tab:sens}
+\end{table}
+
+\subsection{Validation against ERCOT's prices}
+\label{sec:valid}
+
+Appendix~\ref{app:valid} compares the AAR case with ERCOT's actual prices. In brief, over hours
+below \$200/MWh (at least 97\% of hours) the model is within \$6/MWh of ERCOT's load-weighted price
+in every year, lower in six of seven; its congestion revenue is two-thirds of the real-time
+congestion rent the market monitor reports for 2019--2024~\cite{imm}; and its West--North spread
+has about the right size but the wrong timing, so the West's results should be read with care.
+
+%==================================================================================================
+\section{Discussion}
+
+\subsection{What changed from the proposal, and why}
+\label{sec:changed}
+
+\begin{itemize}
+\item \emph{Network.} We used the course's Texas2k series25 case instead of
+ACTIVSg2000~\cite{activsg}: it is newer and carries EIA plant IDs, which give each unit's online
+date.
+\item \emph{Weather.} We used NASA POWER (MERRA-2) instead of HRRR~\cite{hrrr} through
+Herbie~\cite{herbie}: we kept the study in Julia, Herbie is a Python tool, and seven years of hourly
+HRRR means about 61,000 model files, while NASA POWER serves hourly point data by API. The cost is
+resolution: a 0.5$^\circ$ cell (about 55\,km) instead of 3\,km, which smooths wind.
+\item \emph{GTCs} were dropped, because mapping ERCOT's definitions onto synthetic elements would
+be arbitrary (Section~\ref{sec:model}); the run with and without them became moot.
+\item \emph{Soft limits.} With hard N-1 limits, an hour in which no dispatch meets every limit can
+only be solved by shedding load, which sets prices at \$5,000/MWh; ERCOT relaxes such limits at its
+shadow price caps instead, and so do we. Following the feedback on the proposal, the outaged line is
+excluded from its own contingency.
+\item \emph{Sensitivities.} The day-ahead forecast run became the half-wind run (c), and we added
+runs (a), (d) and (e).
+\item \emph{Scope.} Batteries and variable O\&M are left out; validation uses ERCOT's prices and
+congestion totals but not its binding constraints. The full 2019--2025 horizon ran, so the fallback
+to three years was not needed.
+\end{itemize}
+
+\subsection{Implications for stakeholders}
+
+For \emph{consumers and regulators}, DLR's benefit to what loads pay is real but is mostly a
+transfer: 86\% of the drop is congestion revenue that otherwise pays CRR holders. Whether consumers
+keep it depends on who holds the CRRs and how auction revenue is allocated; with congestion revenue
+fully returned to loads, the gain is 0.4\% of their energy bill (2.9\% in a network 15\% tighter),
+and the real resource saving is 0.15\% of production cost. Regulators weighing a DLR requirement, as FERC's pending
+rulemaking~\cite{anopr} does, should look at the saving and the transfers separately, and against
+AAR rather than static ratings, which inflates the gain 3.7 times here. For \emph{ERCOT and
+transmission owners}, AAR has a reliability case of its own: it lowers ratings in record heat, when
+static ratings overstate capacity. Most of the gain sits in a few summer months and in one zone, and
+DLR on the 50 most congested lines captures all of it, which favors targeted sensors over
+system-wide deployment; capping DLR at 1.5 times static, as terminal equipment may require, costs
+only 2\% of the gain (Section~\ref{sec:sens}); and
+once overhead lines are relaxed, transformers hold most of the remaining congestion, which DLR on
+lines cannot touch. For \emph{generators}, thermal margins fall \$227 million; wind and solar
+revenue falls slightly in the model because the West imports, while in ERCOT's real West, which
+exports wind at night, the sign could flip.
+
+\subsection{What the model captures and what it misses}
+
+The model captures seven years of real hourly demand, renewable output, gas prices and weather,
+N-1 security with emergency ratings, the way ERCOT prices limits it cannot meet, and an exact
+settlement identity, so the split in Eq.~(\ref{eq:decomp}) holds day by day. A careful reader would
+push back on four things. First, the network: it is synthetic and held fixed while ERCOT added
+transmission, its West congestion has the right size but the wrong timing, and with ratings 15\%
+lower the gain is five times larger (Section~\ref{sec:sens}). Second, DLR is generous here: 2.10
+times static on average, against 1.43--1.52 in Rabecq et al.~\cite{rabecq}, partly because we apply
+one coarse cell's wind to a whole line instead of its most sheltered span; but capped at 1.5 times
+static it keeps 98\% of the gain, and with half the wind, half. Third, price formation: no unit commitment, scarcity pricing or thermal
+outages, so prices are below ERCOT's, and load is shed on 19\% of days under AAR (89\,GWh in total,
+0.003\% of energy, but enough to set local prices at \$5,000/MWh in those hours). Fourth, perfect
+weather information, no GTCs and no batteries all make DLR look better than it would in operation.
+
+\subsection{What we would do with another month}
+
+Rebuild the ratings from HRRR at 3\,km, span by span, and compare actual weather with day-ahead
+forecasts at a conservative percentile. Calibrate the network so that its binding constraints match
+ERCOT's SCED shadow prices~\cite{sced} and the market monitor's congestion reports~\cite{imm}, add
+ERCOT's new lines year by year, and map the main GTCs. Add batteries with state of charge
+and a unit commitment stage for price formation. Model who holds CRRs, to say how much of the
+congestion saving consumers actually keep. And treat ratings as uncertain, to weigh DLR's value
+against the reliability cost of an overstated rating.
+
+%==================================================================================================
+\section{Division of labor}
+
+This is an individual project completed by me.
+
+\medskip\noindent
+\emph{AI use disclosure:} Claude (Anthropic) was used through Claude Code for secondary research, as
+in the proposal; for coding, where it wrote and debugged most of the Julia code of the full study
+under my direction and reviewed it for errors; and to draft this report from my proposal, reusing
+its wording where possible, after which I reviewed and edited it.
+
+%==================================================================================================
+\begin{thebibliography}{99}
+\small
+\bibitem{iea} International Energy Agency, ``Electricity 2026: Demand,'' 2026. \url{https://www.iea.org/reports/electricity-2026/demand}
+\bibitem{gridstrategies} J.~D. Wilson, S.~Meyer, Z.~Zimmerman, and R.~Gramlich, ``Power Demand Forecasts Revised Up for Third Year Running, Led by Data Centers,'' Grid Strategies, Nov.\ 2025. \url{https://gridstrategiesllc.com/wp-content/uploads/Grid-Strategies-National-Load-Growth-Report-2025.pdf}
+\bibitem{ieee738} IEEE, ``IEEE Standard for Calculating the Current-Temperature Relationship of Bare Overhead Conductors,'' IEEE Std 738-2023, Dec.\ 2023.
+\bibitem{fercstaff} FERC Staff, ``Managing Transmission Line Ratings,'' Staff Paper, Docket No.\ AD19-15-000, Aug.\ 2019. \url{https://www.ferc.gov/sites/default/files/2020-05/tran-line-ratings.pdf}
+\bibitem{order881} Federal Energy Regulatory Commission, ``Managing Transmission Line Ratings,'' Order No.\ 881, Docket No.\ RM20-16-000, Dec.\ 2021. \url{https://www.govinfo.gov/content/pkg/FR-2022-01-13/pdf/2021-27735.pdf}
+\bibitem{pjm} PJM Interconnection, ``PJM Becomes First RTO to Implement Ambient-Air Ratings for Transmission Under FERC Order 881,'' \emph{Inside Lines}, Mar.\ 2026. \url{https://insidelines.pjm.com/pjm-becomes-first-rto-to-implement-ambient-air-ratings-for-transmission-under-ferc-order-881/}
+\bibitem{anopr} Federal Energy Regulatory Commission, ``Implementation of Dynamic Line Ratings,'' Advance Notice of Proposed Rulemaking, Docket No.\ RM24-6-000, 89 FR 57690, Jul.\ 2024. \url{https://www.federalregister.gov/documents/2024/07/15/2024-14666/implementation-of-dynamic-line-ratings}
+\bibitem{inl} J.~Gentle, S.~M.~S. Alam, M.~Sun, Z.~Priest, et al., ``Variable Transmission Line Ratings,'' Idaho National Laboratory, INL/RPT-24-80253, Nov.\ 2024. \url{https://inl.gov/content/uploads/2024/03/POWER_Variable-Ratings.pdf}
+\bibitem{lee} T.~Lee, V.~J. Nair, and A.~Sun, ``Impacts of Dynamic Line Ratings on the ERCOT Transmission System,'' in \emph{Proc.\ North American Power Symposium (NAPS)}, 2022. arXiv:2207.11309.
+\bibitem{rabecq} B.~Rabecq, T.~Lee, and A.~Sun, ``Dynamic Line Ratings in AC Optimal Power Flow: Transient Temperature, Decomposition, and Large-scale Evaluation,'' arXiv:2510.10832, 2025.
+\bibitem{lu} J.~Lu, X.~Li, H.~Li, T.~Chegini, C.~Gamarra, Y.~C.~E. Yang, M.~Cook, and G.~Dillingham, ``A Synthetic Texas Power System with Time-Series Weather-Dependent Spatiotemporal Profiles,'' arXiv:2302.13231, 2023.
+\bibitem{losses} ERCOT, ``Study of the System Benefits of Including Marginal Losses in Security-Constrained Economic Dispatch,'' Jun.\ 2018. \url{https://www.ercot.com/files/docs/2018/06/29/Study_of_the_Benefits_of_Marginal_Losses_FINAL.pdf}
+\bibitem{activsg} Texas A\&M University, ``ACTIVSg2000: 2000-bus synthetic grid on footprint of Texas.'' \url{https://electricgrids.engr.tamu.edu/electric-grid-test-cases/activsg2000/}
+\bibitem{hrrr} NOAA, ``High-Resolution Rapid Refresh (HRRR),'' Registry of Open Data on AWS. \url{https://registry.opendata.aws/noaa-hrrr-pds/}
+\bibitem{herbie} B.~K. Blaylock, ``Herbie: Retrieve numerical weather prediction model data.'' \url{https://github.com/blaylockbk/Herbie}
+\bibitem{ercotload} ERCOT, ``Hourly Load Data Archives.'' \url{https://www.ercot.com/gridinfo/load/load_hist}
+\bibitem{fuelmix} ERCOT, ``Generation'' (Fuel Mix Report). \url{https://www.ercot.com/gridinfo/generation}
+\bibitem{eia860m} U.S. EIA, ``Preliminary Monthly Electric Generator Inventory (Form EIA-860M),'' December 2025. \url{https://www.eia.gov/electricity/data/eia860m/}
+\bibitem{henryhub} U.S. EIA, ``Henry Hub Natural Gas Spot Price (Daily),'' via FRED, series DHHNGSP. \url{https://fred.stlouisfed.org/series/DHHNGSP}
+\bibitem{rtmprices} ERCOT, ``Historical RTM Load Zone and Hub Prices'' (NP6-785-ER). \url{https://www.ercot.com/mp/data-products/data-product-details?id=NP6-785-ER}
+\bibitem{sced} ERCOT, ``SCED Shadow Prices and Binding Transmission Constraints'' (NP6-86-CD). \url{https://www.ercot.com/mp/data-products/data-product-details?id=NP6-86-CD}
+\bibitem{imm} Potomac Economics, ``State of the Market Report for the ERCOT Electricity Markets,'' 2019--2024 editions (real-time congestion rent: 2019 p.~vii, 2020 p.~viii, 2021 p.~xiv, 2022 p.~xii, 2023 p.~xii, 2024 p.~vi). \url{https://www.potomaceconomics.com/markets-monitored/ercot/}
+\bibitem{texas2k} Texas A\&M University Electric Grid Test Case Repository, Texas2k series25 case, with 2025 hourly data and EIA 2025 fuel costs as prepared for 15.S09 (\texttt{ercot2025\_matpower\_data}). \url{https://electricgrids.engr.tamu.edu/}
+\bibitem{power} NASA Langley Research Center, ``POWER: Prediction Of Worldwide Energy Resources,'' hourly API. \url{https://power.larc.nasa.gov/}
+\bibitem{merra2} R.~Gelaro et al., ``The Modern-Era Retrospective Analysis for Research and Applications, Version 2 (MERRA-2),'' \emph{Journal of Climate}, vol.~30, no.~14, pp.~5419--5454, 2017.
+\bibitem{ercotcaps} ERCOT, Nodal Protocols Section 22, Attachment P, ``Methodology for Setting Maximum Shadow Prices for Network and Power Balance Constraints,'' Dec.\ 5, 2025, \S3.5. \url{https://www.ercot.com/mktrules/nprotocols/current}
+\bibitem{gurobi} Gurobi Optimization, LLC, ``Gurobi Optimizer Reference Manual,'' version 13.0, 2026. \url{https://www.gurobi.com}
+\bibitem{jump} M.~Lubin, O.~Dowson, J.~Dias Garcia, J.~Huchette, B.~Legat, and J.~P. Vielma, ``JuMP 1.0: Recent improvements to a modeling language for mathematical optimization,'' \emph{Mathematical Programming Computation}, vol.~15, pp.~581--589, 2023.
+\bibitem{highs} Q.~Huangfu and J.~A.~J. Hall, ``Parallelizing the dual revised simplex method,'' \emph{Mathematical Programming Computation}, vol.~10, pp.~119--142, 2018.
+\end{thebibliography}
+
+%==================================================================================================
+\clearpage
+\appendix
+\section{Appendix}
+\setcounter{table}{0}\renewcommand{\thetable}{A\arabic{table}}
+\setcounter{figure}{0}\renewcommand{\thefigure}{A\arabic{figure}}
+
+\begin{table}[h]
+\centering\small
+\begin{adjustbox}{max width=\textwidth}
+\input{tables/table_years}
+\end{adjustbox}
+\caption{Results by year. SLR $-$ AAR is the change in total load payment from AAR to static
+ratings. Load is the energy served under AAR, in total and in the West zone. ``AAR rent at cap'' is the share of the AAR
+case's congestion revenue from limits that were exceeded at ERCOT's shadow price cap or at VOLL.
+Backup data: \data{results/main/dlr\_vs\_aar.csv}, \data{slr\_vs\_aar.csv},
+\data{summary\_annual.csv}, \data{zone\_energy.csv}.}
+\label{tab:years}
+\end{table}
+
+\subsection{Solution method}
+\label{app:solve}
+
+We solve the PTDF form of the model, which substitutes out $f$ and $\theta$ and keeps one balance
+row per hour, the ramp rows, and the network rows (\ref{eq:base})--(\ref{eq:n1}) as they are needed.
+Each bus's LMP is the hour's balance dual plus the duals of binding network rows times the bus's
+coefficients in them (checked against finite differences). Each round checks every base-case and
+post-contingency flow (4,509 outages $\times$ 5,344 lines $\times$ 24 hours, through the LODFs),
+adds the worst violated outage for each line and hour, and re-solves until nothing is violated by
+more than 0.001\,MW, starting from the previous day's binding pairs.
+
+\subsection{Validation against ERCOT's prices}
+\label{app:valid}
+
+The AAR case is below ERCOT's actual average real-time price in every year
+(Figure~\ref{fig:valid}a), mostly because it leaves out scarcity pricing. Over hours when
+ERCOT's hub price was below \$200/MWh (at least 97\% of hours), the model is within \$6/MWh of
+ERCOT's load-weighted price in every year, lower in six of seven, with an hourly correlation of
+0.28--0.67; units offer at cost and can turn off. Congestion revenue is of the same order as
+ERCOT's: the market monitor reports real-time congestion rent of \$1.3--2.8 billion a year in
+2019--2024~\cite{imm}, and the AAR case has two-thirds of the six-year total (\$0.5--2.6 billion a
+year), closest in 2022--2023 and well below in 2019--2021, as expected without GTCs or outages. The
+West--North spread, the signal of the West Texas constraints, has about the right size (\$6--24/MWh
+in the model, $-3$ to \$11 in ERCOT, averaged over these hours) but the wrong timing
+(Figure~\ref{fig:valid}b): in ERCOT the West is pricier at night and cheaper at midday, in the model
+it is pricier in the afternoon, when the sun derates the lines into the West under AAR. The model's
+West congestion has the right size but not the right mechanism, and the West's results should be
+read with that in mind.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{figures/validation.png}
+\caption{Validation of the AAR case. (a) Load-weighted system price by year: ERCOT's actual
+real-time price over all hours and over hours below \$200/MWh, and the model. (b) West minus North
+price by hour of the day, over hours below \$200/MWh, pooled over 2019--2025. Backup data:
+\data{results/main/validation\_annual.csv}, \data{validation\_hour\_of\_day.csv}.}
+\label{fig:valid}
+\end{figure}
+
+\end{document}

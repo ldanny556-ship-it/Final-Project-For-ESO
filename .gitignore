@@ -23,3 +23,5 @@ results/**/logs/
 # ERCOT price workbooks (scripts/03 re-downloads them; scripts/07 keeps the hourly extract)
 data/raw/ercot/*RTMLZHBSPP*
 !data/processed/ercot_rtm_lz_hourly.csv
+# Overleaf upload bundle (a copy of report/)
+report_for_overleaf.zip

@@ -16,7 +16,7 @@ isfile(joinpath(root, "main", "dlr_vs_aar.csv")) ||
     error("results/main/dlr_vs_aar.csv not found: run the main study and scripts/06_summarize.jl first")
 main = read_years("main")
 const COLS = [:aar_load_payment, :d_load_payment, :d_congestion, :d_prod_cost, :d_load_payment_net_of_congestion,
-              :d_curtail_gwh, :d_loadpay_LZ_WEST, :d_loadpay_LZ_HOUSTON]
+              :d_curtail_gwh, :d_loadpay_LZ_WEST, :d_loadpay_LZ_HOUSTON, :aar_load_shed_mwh, :d_load_shed_mwh]
 function sums(d, years)
     s = d[in.(d.year, Ref(years)), :]
     return Dict(c => sum(s[!, c]) for c in COLS)
@@ -30,12 +30,14 @@ for t in ["main"; tags]
         s = sums(src, yrs)
         push!(out, (experiment = name == "main (same years)" ? "main, years of $t" : name,
                     years = join(sort(collect(yrs)), " "),
+                    aar_load_payment_M = s[:aar_load_payment] / 1e6,
                     d_load_payment_M = s[:d_load_payment] / 1e6,
                     d_load_payment_pct = 100 * s[:d_load_payment] / s[:aar_load_payment],
                     d_congestion_M = s[:d_congestion] / 1e6, d_prod_cost_M = s[:d_prod_cost] / 1e6,
                     d_net_of_congestion_M = s[:d_load_payment_net_of_congestion] / 1e6,
                     d_curtail_gwh = s[:d_curtail_gwh], d_west_M = s[:d_loadpay_LZ_WEST] / 1e6,
-                    d_houston_M = s[:d_loadpay_LZ_HOUSTON] / 1e6))
+                    d_houston_M = s[:d_loadpay_LZ_HOUSTON] / 1e6,
+                    aar_load_shed_mwh = s[:aar_load_shed_mwh], d_load_shed_mwh = s[:d_load_shed_mwh]))
     end
 end
 CSV.write(joinpath(root, "sensitivity.csv"), out)
